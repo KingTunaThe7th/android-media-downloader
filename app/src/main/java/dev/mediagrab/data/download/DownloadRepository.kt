@@ -54,6 +54,7 @@ class DownloadRepository(
             outputPath = null,
             thumbnailUrl = request.thumbnailUrl,
             headers = DownloadEntity.headersToString(request.headers),
+            audioUrl = request.audioUrl,
             errorMessage = null,
             createdAt = now,
             updatedAt = now,

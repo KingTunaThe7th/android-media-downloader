@@ -71,6 +71,9 @@ class AppContainer(context: Context) {
     private val debugEndpoint = MutableStateFlow<String?>(null)
     private val debugLoggingEnabled = MutableStateFlow(true)
 
+    /** Last count imported from Settings, so the telemetry event only fires on a real change. */
+    private var importedCookieCount = -1
+
     /** Tiny client: a slow debug server must never hold up anything in the app. */
     private val eventClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -136,6 +139,14 @@ class AppContainer(context: Context) {
                 val configured = settings.debugLogUrl.ifBlank { BuildConfig.DEBUG_LOG_URL }
                 debugEndpoint.value = configured.ifBlank { null }
                 debugLoggingEnabled.value = settings.debugLogging
+
+                // Pasted cookies feed the shared jar, so both the resolvers and the downloader
+                // see the same signed-in session.
+                val imported = cookieJar.importCookies(settings.cookiesTxt)
+                if (imported != importedCookieCount) {
+                    importedCookieCount = imported
+                    telemetry.log("cookies_imported", "count" to imported)
+                }
             }
         }
     }

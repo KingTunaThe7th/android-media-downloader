@@ -25,6 +25,8 @@ data class AppSettings(
     /** Empty means "use BuildConfig.DEBUG_LOG_URL". Editable in Settings → Developer. */
     val debugLogUrl: String = "",
     val debugLogging: Boolean = true,
+    /** Netscape cookies.txt contents, imported into the shared cookie jar. */
+    val cookiesTxt: String = "",
 ) {
     fun specFor(fps: Int = gifFps, width: Int = gifWidth): ConvertSpec =
         ConvertSpec(fps = fps, width = width, dither = gifDither)
@@ -61,6 +63,8 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
 
     suspend fun setDebugLogging(enabled: Boolean) = edit { it.copy(debugLogging = enabled) }
 
+    suspend fun setCookiesTxt(value: String) = edit { it.copy(cookiesTxt = value.trim()) }
+
     private suspend fun edit(transform: (AppSettings) -> AppSettings) {
         dataStore.edit { preferences ->
             val updated = transform(preferences.toSettings())
@@ -75,6 +79,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             preferences[Keys.SHOW_PREVIEW] = updated.showPreviewPlayer
             preferences[Keys.DEBUG_LOG_URL] = updated.debugLogUrl
             preferences[Keys.DEBUG_LOGGING] = updated.debugLogging
+            preferences[Keys.COOKIES_TXT] = updated.cookiesTxt
         }
     }
 
@@ -90,6 +95,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         showPreviewPlayer = this[Keys.SHOW_PREVIEW] ?: true,
         debugLogUrl = this[Keys.DEBUG_LOG_URL] ?: "",
         debugLogging = this[Keys.DEBUG_LOGGING] ?: true,
+        cookiesTxt = this[Keys.COOKIES_TXT] ?: "",
     )
 
     private object Keys {
@@ -104,5 +110,6 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val SHOW_PREVIEW = booleanPreferencesKey("show_preview")
         val DEBUG_LOG_URL = stringPreferencesKey("debug_log_url")
         val DEBUG_LOGGING = booleanPreferencesKey("debug_logging")
+        val COOKIES_TXT = stringPreferencesKey("cookies_txt")
     }
 }

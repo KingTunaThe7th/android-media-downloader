@@ -21,10 +21,10 @@ class ResolveFailureTest {
     }
 
     @Test
-    fun `reddit explains the split audio and video streams`() {
+    fun `reddit points at the session cookie setting`() {
         val message = ResolveFailure.message("https://www.reddit.com/r/aww/comments/abc/x/")
-        assertTrue(message, message.contains("separate streams"))
-        assertTrue(message, message.contains("Record"))
+        assertTrue(message, message.contains("cookies.txt"))
+        assertTrue(message, message.contains("Site logins"))
     }
 
     @Test
@@ -37,7 +37,7 @@ class ResolveFailureTest {
         )
         hosts.forEach { url ->
             val message = ResolveFailure.message(url)
-            assertTrue("unexpected message for $url: $message", message.contains("logged-in browser"))
+            assertTrue("unexpected message for $url: $message", message.contains("signed-in browser"))
         }
     }
 

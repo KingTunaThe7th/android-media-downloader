@@ -24,6 +24,7 @@ class DownloadEngine(
     private val dao: DownloadDao,
     private val httpDownloader: HttpDownloader,
     private val hlsDownloader: HlsDownloader,
+    private val merger: MediaMerger = MediaMerger(),
     private val converter: MediaConverter,
     private val publisher: MediaStorePublisher,
     private val scope: CoroutineScope,
@@ -148,11 +149,14 @@ class DownloadEngine(
             // Conversion progress (CONVERTING phase) also travels through the channel, so it
             // stays open until the file is ready to publish.
 
+            // DASH sources (Reddit) deliver video and audio separately: fetch the audio and mux
+            // it in, so the saved file has sound instead of silently being a mute video.
+            val sourceFile = mergeAudioIfNeeded(id, entity, tempFile, workDir, headers, progressChannel)
 
             val outputFile: File
             val outputMime: String
             if (entity.format == TargetFormat.ORIGINAL) {
-                outputFile = tempFile
+                outputFile = sourceFile
                 outputMime = MimeTypes.fromExtension(sourceExtension)
                     ?: MimeTypes.fromExtension(MimeTypes.extensionFor(entity.mimeType))
                     ?: entity.mimeType
@@ -165,7 +169,7 @@ class DownloadEngine(
                     "format" to entity.format.id,
                     "sourceBytes" to tempFile.length(),
                 )
-                val converted = converter.convert(tempFile, convertedFile, entity.format, entity.spec) { percent ->
+                val converted = converter.convert(sourceFile, convertedFile, entity.format, entity.spec) { percent ->
                     progressChannel.trySend(DownloadProgress.converting(percent))
                 }
                 if (converted is ConvertResult.Failure) {
@@ -200,7 +204,7 @@ class DownloadEngine(
                 now = System.currentTimeMillis(),
             )
 
-            runCatching { if (tempFile.absolutePath != outputFile.absolutePath) tempFile.delete() }
+            runCatching { if (sourceFile.absolutePath != outputFile.absolutePath) sourceFile.delete() }
             runCatching {
                 if (convertedFile.exists() && convertedFile.absolutePath != outputFile.absolutePath) {
                     convertedFile.delete()
@@ -238,6 +242,54 @@ class DownloadEngine(
                 "durationMs" to (System.currentTimeMillis() - startedAt),
             )
             return DownloadResult.Failure(message, retryable = true)
+        }
+    }
+
+    /**
+     * Fetches the separate audio track and muxes it into [videoFile] when the source is a DASH
+     * pair. Any failure falls back to the silent video rather than failing the download.
+     */
+    private suspend fun mergeAudioIfNeeded(
+        id: Long,
+        entity: DownloadEntity,
+        videoFile: File,
+        workDir: File,
+        headers: Map<String, String>,
+        progress: Channel<DownloadProgress>,
+    ): File {
+        val audioUrl = entity.audioUrl?.takeIf { it.isNotBlank() } ?: return videoFile
+        val audioFile = File(workDir, "aud-$id.m4a")
+        val mergedFile = File(workDir, "merged-$id.mp4")
+        return try {
+            dao.updateStatus(id, DownloadStatus.CONVERTING.name, null, System.currentTimeMillis())
+            val audioOutcome = httpDownloader.download(audioUrl, audioFile, headers) {}
+            if (audioOutcome !is DownloadOutcome.Success || audioFile.length() <= 0L) {
+                telemetry.log("merge_skipped", "id" to id, "reason" to "audio download failed")
+                return videoFile
+            }
+            when (val merged = merger.merge(videoFile, audioFile, mergedFile) { percent ->
+                progress.trySend(DownloadProgress.converting(percent))
+            }) {
+                is MediaMerger.Result.Success -> {
+                    telemetry.log("merge_completed", "id" to id, "bytes" to mergedFile.length())
+                    runCatching { videoFile.delete() }
+                    mergedFile
+                }
+
+                is MediaMerger.Result.Failure -> {
+                    telemetry.log("merge_failed", "id" to id, "message" to Redactor.message(merged.message))
+                    videoFile
+                }
+            }
+        } catch (error: Exception) {
+            telemetry.log(
+                "merge_failed",
+                "id" to id,
+                "message" to Redactor.message(error.message ?: "unknown"),
+            )
+            videoFile
+        } finally {
+            runCatching { audioFile.delete() }
         }
     }
 

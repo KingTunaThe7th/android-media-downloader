@@ -33,7 +33,20 @@ Optional native FFmpeg build (adds ~30 MB, unlocks MP3/WebM targets):
 
 ### 1. Resolving a link (`data/extract`)
 
-1. **HTTP probe** — a `HEAD` request checks `Content-Type`, `Content-Length` and `Accept-Ranges`.
+1. **Site extractors** — a handful of providers are handled by code that talks to their own
+   endpoints instead of guessing at markup, because the markup never contains the file:
+
+   | Site | How | Sound |
+   | --- | --- | --- |
+   | Facebook reels/`/share/` | reel page `browser_native_hd_url` / `_sd_url`, falling back to the legacy `video/embed` `hd_src`/`sd_src`; tries desktop → crawler → mobile agents because the document changes per agent | in the file |
+   | Reddit | `/comments/<id>.json` → `secure_media.reddit_video.fallback_url` | **separate track**, muxed locally (below) |
+   | Instagram | `i.instagram.com/api/v1/oembed/` → `media_id` → `api/v1/media/<id>/info/` → `video_versions` | in the file |
+   | YouTube | not extracted — it requires a BotGuard `poToken`; ask for a direct link instead | — |
+
+   Instagram, private Facebook videos and most Reddit posts only answer a *signed-in* session.
+   Paste a Netscape `cookies.txt` in **Settings → Site logins**; it is parsed into an in-memory
+   cookie jar shared by the extractors and the downloader, and never leaves the device.
+2. **HTTP probe** — a `HEAD` request checks `Content-Type`, `Content-Length` and `Accept-Ranges`.
    A direct `.mp4`/`.mp3`/`.jpg` link short-circuits everything else. If the site rejects `HEAD`
    (400/403/405 — Facebook does) it retries with a one-byte `Range` GET.
 2. **HLS** — `.m3u8` masters are expanded into variants (`1080p`, `720p`, …); media playlists are
@@ -55,6 +68,10 @@ Optional native FFmpeg build (adds ~30 MB, unlocks MP3/WebM targets):
 
 * OkHttp streaming with `Range` resume — paused/failed transfers continue from the byte already
   on disk.
+* **DASH merging** — when a site hands out video and audio separately (Reddit), the audio track
+  is fetched too and the pair is muxed into one MP4 by copying samples through `MediaMuxer`, with
+  no re-encoding. If the merge fails the silent video is kept and the reason is logged, never a
+  half-written file.
 * Two-phase MediaStore commit (`IS_PENDING=1` → copy → `0`) so nothing half-written shows up in
   the gallery. API 26–28 falls back to the public directory + media scanner.
 * `WorkManager` `CoroutineWorker` running as a foreground `dataSync` job, with exponential backoff

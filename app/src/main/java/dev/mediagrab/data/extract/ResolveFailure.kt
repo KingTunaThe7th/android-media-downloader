@@ -18,15 +18,16 @@ object ResolveFailure {
         return when {
             isYouTube(host) ->
                 "YouTube hides its stream URLs behind a signature, so MediaGrab can't extract them. " +
-                    "Use Record to capture the video instead."
+                    "Paste a direct .mp4/.webm link, or use Record to capture the video instead."
 
             host.contains("reddit") ->
-                "Reddit stores the video and its audio as two separate streams, so there's no " +
-                    "single file to save. Use Record, or paste a direct .mp4/.m3u8 link."
+                "Reddit didn't hand over a file for that post. It only serves video to a " +
+                    "signed-in session — paste a cookies.txt in Settings → Site logins — or copy a " +
+                    "direct v.redd.it link from the post."
 
             isLoginWalled(host) ->
-                "That site only serves media to a logged-in browser, so there's no file to fetch. " +
-                    "Try a direct link, or use Record to capture what you see."
+                "That site only serves media to a signed-in browser, so there's no file to fetch. " +
+                    "Paste a cookies.txt in Settings → Site logins, or try a direct link."
 
             embedPlayer ->
                 "That page embeds a player instead of linking a media file. " +

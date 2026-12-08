@@ -38,4 +38,6 @@ class SettingsViewModel(
     fun setDebugLogUrl(value: String) = viewModelScope.launch { repository.setDebugLogUrl(value) }
 
     fun setDebugLogging(value: Boolean) = viewModelScope.launch { repository.setDebugLogging(value) }
+
+    fun setCookiesTxt(value: String) = viewModelScope.launch { repository.setCookiesTxt(value) }
 }

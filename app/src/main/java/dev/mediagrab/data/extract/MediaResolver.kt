@@ -1,5 +1,10 @@
 package dev.mediagrab.data.extract
 
+import dev.mediagrab.data.extract.site.FacebookResolver
+import dev.mediagrab.data.extract.site.InstagramResolver
+import dev.mediagrab.data.extract.site.RedditResolver
+import dev.mediagrab.data.extract.site.SiteOutcome
+import dev.mediagrab.data.extract.site.SiteResolver
 import dev.mediagrab.data.model.CandidateOrigin
 import dev.mediagrab.data.model.MediaCandidate
 import dev.mediagrab.data.model.MediaKind
@@ -25,6 +30,11 @@ class MediaResolver(
     private val probe: HttpProbe = OkHttpProbe(client),
     private val extractor: HtmlMediaExtractor = HtmlMediaExtractor(),
     private val ranker: CandidateRanker = CandidateRanker(),
+    private val sites: List<SiteResolver> = listOf(
+        FacebookResolver(client),
+        RedditResolver(client),
+        InstagramResolver(client),
+    ),
 ) {
 
     /** Short-timeout client for the speculative UA-ladder fetches (a dead site must not stall). */
@@ -35,6 +45,27 @@ class MediaResolver(
     suspend fun resolve(rawInput: String): ResolveOutcome = withContext(Dispatchers.IO) {
         val normalized = UrlUtils.normalize(rawInput)
             ?: return@withContext ResolveOutcome.Failed("That doesn't look like a web link.")
+
+        // Site-specific extractors run first: a reel page or an API listing knows things that
+        // generic tag scraping cannot, and they can name the exact reason a link is unreadable.
+        for (site in sites) {
+            when (val outcome = runCatching { site.resolve(normalized) }.getOrElse { SiteOutcome.NotHandled }) {
+                is SiteOutcome.NotHandled -> Unit
+
+                is SiteOutcome.Unavailable -> return@withContext ResolveOutcome.Failed(outcome.message)
+
+                is SiteOutcome.Found -> return@withContext ResolveOutcome.Found(
+                    MediaResolution(
+                        sourceUrl = normalized,
+                        finalUrl = normalized,
+                        pageTitle = outcome.title,
+                        thumbnailUrl = outcome.thumbnailUrl,
+                        direct = false,
+                        candidates = ranker.rank(outcome.candidates),
+                    ),
+                )
+            }
+        }
 
         val probed = probe.probe(normalized)
         val finalUrl = probed.finalUrl.ifBlank { normalized }

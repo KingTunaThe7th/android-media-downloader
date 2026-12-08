@@ -31,6 +31,8 @@ data class DownloadRequest(
     val spec: ConvertSpec = ConvertSpec(),
     /** Request headers that were needed to fetch the media (referer/cookies of the page). */
     val headers: Map<String, String> = emptyMap(),
+    /** Separate audio track to mux into the video after both arrive (Reddit-style DASH). */
+    val audioUrl: String? = null,
 ) {
     companion object {
         fun fromCandidate(

@@ -42,6 +42,8 @@ class CandidateRanker {
 
         score += when (candidate.origin) {
             CandidateOrigin.DIRECT_PROBE -> 40
+            // A site extractor parsed the provider's own metadata; trust it most.
+            CandidateOrigin.SITE_API -> 36
             CandidateOrigin.OG_VIDEO -> 30
             CandidateOrigin.VIDEO_TAG -> 30
             CandidateOrigin.JSON_LD -> 18

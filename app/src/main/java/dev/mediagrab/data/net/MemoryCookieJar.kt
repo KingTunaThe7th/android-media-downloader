@@ -13,22 +13,68 @@ import okhttp3.HttpUrl
  */
 class MemoryCookieJar : CookieJar {
 
-    private val store = LinkedHashMap<String, MutableList<Cookie>>()
+    private val cookies = mutableListOf<Cookie>()
 
     @Synchronized
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
         if (cookies.isEmpty()) return
-        val bucket = store.getOrPut(url.host) { mutableListOf() }
         for (cookie in cookies) {
-            bucket.removeAll { it.name == cookie.name }
-            bucket += cookie
+            this.cookies.removeAll { it.name == cookie.name && it.domain == cookie.domain }
+            this.cookies += cookie
         }
     }
 
     @Synchronized
-    override fun loadForRequest(url: HttpUrl): List<Cookie> =
-        store[url.host].orEmpty().filter { it.matches(url) }
+    override fun loadForRequest(url: HttpUrl): List<Cookie> = cookies.filter { it.matches(url) }
 
     @Synchronized
-    fun clear() = store.clear()
+    fun clear() = cookies.clear()
+
+    @Synchronized
+    fun size(): Int = cookies.size
+
+    /**
+     * Replaces the jar contents with cookies pasted from a browser (Netscape `cookies.txt`).
+     * Returns how many lines were accepted; unparseable lines are skipped, not thrown.
+     */
+    @Synchronized
+    fun importCookies(raw: String): Int {
+        cookies.clear()
+        if (raw.isBlank()) return 0
+        var imported = 0
+        for (line in raw.lineSequence()) {
+            val trimmed = line.trim()
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
+            // domain \t includeSubdomains \t path \t secure \t expiry \t name \t value
+            val fields = trimmed.split('\t')
+            if (fields.size < 7) continue
+            val domain = fields[0].removePrefix(".").trim()
+            val path = fields[2].trim().ifBlank { "/" }
+            val secure = fields[3].trim().equals("TRUE", ignoreCase = true)
+            val expiry = fields[4].trim().toLongOrNull() ?: 0L
+            val name = fields[5].trim()
+            val value = fields[6].trim()
+            if (domain.isEmpty() || name.isEmpty()) continue
+            val built = runCatching {
+                Cookie.Builder()
+                    .name(name)
+                    .value(value)
+                    .path(path)
+                    .apply {
+                        if (fields[1].trim().equals("TRUE", ignoreCase = true)) {
+                            domain(domain)
+                        } else {
+                            hostOnlyDomain(domain)
+                        }
+                    }
+                    .apply { if (expiry > 0L) expiresAt(expiry * 1000L) }
+                    .apply { if (secure) secure() }
+                    .build()
+            }.getOrNull() ?: continue
+            cookies.removeAll { it.name == built.name && it.domain == built.domain }
+            cookies += built
+            imported++
+        }
+        return imported
+    }
 }

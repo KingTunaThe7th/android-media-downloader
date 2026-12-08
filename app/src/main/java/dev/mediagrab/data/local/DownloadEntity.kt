@@ -38,6 +38,8 @@ data class DownloadEntity(
     val thumbnailUrl: String?,
     /** "Header: value" lines separated by \n, replayed when the media needs a referer. */
     val headers: String?,
+    /** Separate audio track to mux in after the download (null when the file has sound). */
+    val audioUrl: String? = null,
     val errorMessage: String?,
     val createdAt: Long,
     val updatedAt: Long,

@@ -208,12 +208,14 @@ class HomeViewModel(
                 thumbnailUrl = resolution.thumbnailUrl,
                 format = current.selectedFormat,
                 spec = current.spec,
-                // Hotlink-protected hosts (/get_file/ style) require the page as Referer.
-                headers = if (resolution.direct) {
+                // Hotlink-protected hosts (/get_file/ style) require the page as Referer, and
+                // gated CDNs (Facebook, Instagram) require the user agent that found the link.
+                headers = candidate.headers + if (resolution.direct || "Referer" in candidate.headers) {
                     emptyMap()
                 } else {
                     mapOf("Referer" to resolution.finalUrl)
                 },
+                audioUrl = candidate.audioUrl,
             )
             repository.enqueue(request)
             _state.update { it.copy(startingDownload = false) }

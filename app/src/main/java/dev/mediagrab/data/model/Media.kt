@@ -17,6 +17,9 @@ enum class CandidateOrigin {
     SCRIPT_SCAN,
     HLS_VARIANT,
     HLS_MEDIA,
+
+    /** Found by a site-specific extractor (Facebook reels, Instagram, Reddit). */
+    SITE_API,
 }
 
 /** One downloadable thing found behind a link. */
@@ -31,6 +34,10 @@ data class MediaCandidate(
     val durationMs: Long? = null,
     val origin: CandidateOrigin = CandidateOrigin.SCRIPT_SCAN,
     val score: Int = 0,
+    /** Per-request headers the media host needs (User-Agent/Referer for gated CDNs). */
+    val headers: Map<String, String> = emptyMap(),
+    /** Separate audio track to mux into the video (Reddit-style DASH). */
+    val audioUrl: String? = null,
 ) {
     val shortLabel: String
         get() = label?.takeIf { it.isNotBlank() }

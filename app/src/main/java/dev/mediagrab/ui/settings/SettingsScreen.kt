@@ -129,6 +129,45 @@ fun SettingsScreen(
             )
         }
 
+        SettingsSection("Site logins (cookies.txt)") {
+            Text(
+                "Instagram, private Facebook videos and Reddit only serve their files to a " +
+                    "signed-in session. Export cookies in Netscape format and paste them here — " +
+                    "they stay on this device and are only sent to those sites.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            var cookieText by remember(settings.cookiesTxt) { mutableStateOf(settings.cookiesTxt) }
+            OutlinedTextField(
+                value = cookieText,
+                onValueChange = { cookieText = it },
+                label = { Text("cookies.txt contents") },
+                placeholder = { Text("instagram.com   TRUE   /   TRUE   0   sessionid   abc123") },
+                minLines = 3,
+                maxLines = 8,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { viewModel.setCookiesTxt(cookieText) }) { Text("Save") }
+                OutlinedButton(
+                    onClick = {
+                        cookieText = ""
+                        viewModel.setCookiesTxt("")
+                    },
+                ) { Text("Clear") }
+            }
+            Text(
+                text = if (settings.cookiesTxt.isBlank()) {
+                    "No cookies saved"
+                } else {
+                    "Saved · ${settings.cookiesTxt.lineSequence().count { it.contains('\t') }} cookie lines"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
         SettingsSection("Screen recording") {
             Text(
                 "If a player blocks extraction, the bubble's Record button asks for capture " +
