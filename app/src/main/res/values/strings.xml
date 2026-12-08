@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MediaGrab</string>
+    <string name="notification_access_label">MediaGrab now-playing reader</string>
+    <string name="channel_downloads">Downloads</string>
+    <string name="channel_downloads_desc">Download and conversion progress</string>
+    <string name="channel_overlay">Floating bubble</string>
+    <string name="channel_overlay_desc">Keeps the floating media bubble alive</string>
+</resources>
