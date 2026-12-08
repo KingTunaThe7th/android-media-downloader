@@ -16,3 +16,4 @@ captures/
 # debug event server output
 tools/events.jsonl
 __pycache__/
+dist/
