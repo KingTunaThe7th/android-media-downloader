@@ -1,6 +1,7 @@
 package dev.mediagrab.work
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -95,6 +96,7 @@ class Notifications(private val context: Context) {
             .setContentIntent(contentIntent())
             .build()
 
+    @SuppressLint("MissingPermission") // canPostNotifications() is checked immediately above
     fun notify(notificationId: Int, notification: Notification) {
         if (!canPostNotifications()) return
         runCatching { NotificationManagerCompat.from(context).notify(notificationId, notification) }

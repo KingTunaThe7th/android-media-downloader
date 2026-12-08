@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
@@ -30,11 +29,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.mediagrab.data.download.DownloadStatus
 import dev.mediagrab.data.local.DownloadEntity
+import dev.mediagrab.R
 import dev.mediagrab.util.Formats
 
 @Composable
@@ -125,7 +126,7 @@ private fun DownloadRow(
                 when (status) {
                     DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED ->
                         IconButton(onClick = onPause) {
-                            Icon(Icons.Default.Pause, contentDescription = "Pause")
+                            Icon(painterResource(R.drawable.ic_pause), contentDescription = "Pause")
                         }
 
                     DownloadStatus.PAUSED ->

@@ -36,6 +36,7 @@ class MediaStorePublisher(private val context: Context) {
         }
     }
 
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
     private fun publishScoped(source: File, displayName: String, mimeType: String, albumFolder: String): PublishResult {
         val resolver = context.contentResolver
         val relativePath = "${baseDirectoryFor(mimeType)}/$albumFolder"
@@ -89,6 +90,7 @@ class MediaStorePublisher(private val context: Context) {
         else -> Environment.DIRECTORY_DOWNLOADS
     }
 
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
     private fun collectionFor(mimeType: String): Uri = when {
         MimeTypes.isVideo(mimeType) -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         MimeTypes.isAudio(mimeType) -> MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)

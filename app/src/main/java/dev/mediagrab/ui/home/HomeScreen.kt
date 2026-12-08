@@ -15,10 +15,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -43,11 +41,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import dev.mediagrab.data.convert.TargetFormat
+import dev.mediagrab.R
 import dev.mediagrab.util.Formats
 import android.content.ClipboardManager
 
@@ -103,7 +103,7 @@ fun HomeScreen(
                             if (!pasted.isNullOrBlank()) viewModel.onInputChanged(pasted.trim())
                         },
                     ) {
-                        Icon(Icons.Default.ContentPaste, contentDescription = "Paste")
+                        Icon(painterResource(R.drawable.ic_paste), contentDescription = "Paste")
                     }
                 }
             },
@@ -179,7 +179,7 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onPrimary,
                     )
                 } else {
-                    Icon(Icons.Default.Download, contentDescription = null)
+                    Icon(painterResource(R.drawable.ic_download), contentDescription = null)
                 }
                 Spacer(Modifier.width(8.dp))
                 Text("Download as ${state.selectedFormat.label}")
@@ -287,7 +287,7 @@ private fun FormatSection(
                 modifier = Modifier.weight(1f),
             )
             TextButton(onClick = onToggleAdvanced) {
-                Icon(Icons.Default.Tune, contentDescription = null)
+                Icon(Icons.Default.MoreVert, contentDescription = null)
                 Spacer(Modifier.width(4.dp))
                 Text(if (state.showAdvanced) "Hide options" else "More options")
             }

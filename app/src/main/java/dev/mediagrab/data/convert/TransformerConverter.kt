@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
@@ -24,6 +25,7 @@ import kotlin.coroutines.resume
  * Media3-backed re-encode/remux: trims, downscales and strips video using the platform codecs,
  * so conversions work without native FFmpeg. Transformer insists on a Looper thread.
  */
+@androidx.annotation.OptIn(UnstableApi::class)
 class TransformerConverter(private val context: Context) {
 
     suspend fun transcode(
