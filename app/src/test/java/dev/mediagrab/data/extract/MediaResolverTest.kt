@@ -256,4 +256,25 @@ class MediaResolverTest {
 
         assertTrue("expected Found but got $outcome", outcome is ResolveOutcome.Found)
     }
+
+    @Test
+    fun `tries a crawler user agent when mobile and desktop get nothing`() = runBlocking {
+        val empty = "<html><body><p>Log in</p></body></html>"
+        val rich = """<html><head><meta property="og:video" content="/v/clip.mp4"></head></html>"""
+
+        route { request ->
+            val agent = request.getHeader("User-Agent").orEmpty()
+            when {
+                request.path == "/v/clip.mp4" -> responseFor(request, "", "video/mp4")
+                agent.contains("facebookexternalhit") -> responseFor(request, rich, "text/html")
+                else -> responseFor(request, empty, "text/html")
+            }
+        }
+
+        val outcome = resolver().resolve(server.url("/reel/1").toString())
+
+        assertTrue("expected Found but got $outcome", outcome is ResolveOutcome.Found)
+        val resolution = (outcome as ResolveOutcome.Found).resolution
+        assertTrue(resolution.candidates.first().url.endsWith("/v/clip.mp4"))
+    }
 }

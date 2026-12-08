@@ -56,6 +56,7 @@ fun HomeScreen(
     viewModel: HomeViewModel,
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
+    onRecordInstead: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -136,12 +137,16 @@ fun HomeScreen(
                 ),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
-                    text = state.error.orEmpty(),
-                    modifier = Modifier.padding(12.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                )
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(
+                        text = state.error.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                    TextButton(onClick = onRecordInstead) {
+                        Text("Record the screen instead")
+                    }
+                }
             }
         }
 

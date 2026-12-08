@@ -158,7 +158,11 @@ fun MediaGrabRoot(
     ) { padding ->
         Box(modifier = Modifier.padding(padding)) {
             when (tab) {
-                Tab.HOME -> HomeScreen(viewModel = homeViewModel, snackbarHostState = snackbarHostState)
+                Tab.HOME -> HomeScreen(
+                    viewModel = homeViewModel,
+                    snackbarHostState = snackbarHostState,
+                    onRecordInstead = onRequestScreenCapture,
+                )
                 Tab.DOWNLOADS -> DownloadsScreen(viewModel = downloadsViewModel)
                 Tab.SETTINGS -> SettingsScreen(
                     viewModel = settingsViewModel,

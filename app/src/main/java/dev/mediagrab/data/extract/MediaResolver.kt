@@ -83,21 +83,22 @@ class MediaResolver(
         var ranked = enrich(page.candidates, finalUrl)
 
         if (ranked.isEmpty()) {
-            // Second chance: Instagram, Facebook and friends only expose OpenGraph tags to
-            // desktop agents and answer a mobile UA with an empty shell.
-            val desktopHtml = fetchText(finalUrl, DESKTOP_UA)
-            if (desktopHtml != null && desktopHtml != html) {
-                val desktopPage = extractor.extract(desktopHtml, finalUrl)
-                val desktopRanked = enrich(desktopPage.candidates, finalUrl)
-                if (desktopRanked.isNotEmpty()) {
-                    page = desktopPage
-                    ranked = desktopRanked
-                } else {
-                    page = page.copy(
-                        embedPlayerDetected = page.embedPlayerDetected || desktopPage.embedPlayerDetected,
-                    )
+            // UA ladder: some sites only publish media tags to desktop clients, others only to
+            // link-unfurl crawlers (facebookexternalhit / Twitterbot), which is how previews work.
+            var embedDetected = page.embedPlayerDetected
+            for (userAgent in FALLBACK_AGENTS) {
+                val alternative = fetchText(finalUrl, userAgent) ?: continue
+                if (alternative == html) continue
+                val alternativePage = extractor.extract(alternative, finalUrl)
+                embedDetected = embedDetected || alternativePage.embedPlayerDetected
+                val alternativeRanked = enrich(alternativePage.candidates, finalUrl)
+                if (alternativeRanked.isNotEmpty()) {
+                    page = alternativePage.copy(embedPlayerDetected = embedDetected)
+                    ranked = alternativeRanked
+                    break
                 }
             }
+            if (ranked.isEmpty()) page = page.copy(embedPlayerDetected = embedDetected)
         }
 
         if (ranked.isEmpty()) {
@@ -264,27 +265,12 @@ class MediaResolver(
         embedPlayer: Boolean,
         blocked: Boolean,
         statusCode: Int,
-    ): String {
-        val host = UrlUtils.hostOf(url).orEmpty()
-        return when {
-            host.contains("youtube") || host == "youtu.be" || host.endsWith(".youtu.be") ->
-                "YouTube hides its stream URLs behind a signature, so MediaGrab can't extract them. " +
-                    "Use the bubble's Record button to capture the video instead."
-
-            host.contains("instagram") || host.contains("facebook") || host.contains("tiktok") ||
-                host.contains("twitter") || host == "x.com" ->
-                "That site only serves media to a logged-in browser, so there's no file to fetch. " +
-                    "Try a direct link, or use Record to capture what you see."
-
-            embedPlayer ->
-                "That page embeds a player instead of linking a media file. " +
-                    "Paste a direct link (.mp4, .m3u8, .mp3) or use Record."
-
-            blocked && statusCode > 0 -> "The site refused the request ($statusCode)."
-
-            else -> "No downloadable media found on that page. It probably needs JavaScript or a login."
-        }
-    }
+    ): String = ResolveFailure.message(
+        url = url,
+        embedPlayer = embedPlayer,
+        blocked = blocked,
+        statusCode = statusCode,
+    )
 
     private fun isDirectMedia(contentType: String?, extension: String?): Boolean {
         if (MimeTypes.isVideo(contentType) || MimeTypes.isAudio(contentType) || MimeTypes.isImage(contentType)) {
@@ -324,9 +310,15 @@ class MediaResolver(
 
         private val MOBILE_UA = OkHttpProbe.USER_AGENT
 
-        /** Several sites only publish OpenGraph media tags to desktop agents. */
-        private const val DESKTOP_UA =
+        /**
+         * Tried in order when the mobile page yields nothing. Desktop first (most sites), then a
+         * link-unfurl crawler — Meta and Twitter serve og: media tags to those because that is
+         * exactly how chat/link previews are built.
+         */
+        private val FALLBACK_AGENTS = listOf(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+                "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+            "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)",
+        )
     }
 }
