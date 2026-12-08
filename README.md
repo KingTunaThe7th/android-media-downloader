@@ -19,7 +19,7 @@ Settings ─────────► network, GIF defaults, bubble, notificat
 ## Build
 
 ```bash
-./gradlew :app:testDebugUnitTest     # 102 JVM unit tests
+./gradlew :app:testDebugUnitTest     # 117 JVM unit tests
 ./gradlew :app:assembleDebug         # -> app/build/outputs/apk/debug/app-debug.apk
 ```
 
@@ -34,15 +34,22 @@ Optional native FFmpeg build (adds ~30 MB, unlocks MP3/WebM targets):
 ### 1. Resolving a link (`data/extract`)
 
 1. **HTTP probe** — a `HEAD` request checks `Content-Type`, `Content-Length` and `Accept-Ranges`.
-   A direct `.mp4`/`.mp3`/`.jpg` link short-circuits everything else.
+   A direct `.mp4`/`.mp3`/`.jpg` link short-circuits everything else. If the site rejects `HEAD`
+   (400/403/405 — Facebook does) it retries with a one-byte `Range` GET.
 2. **HLS** — `.m3u8` masters are expanded into variants (`1080p`, `720p`, …); media playlists are
    downloaded by concatenating segments. AES-128 encrypted streams are rejected with a clear
    message rather than producing a corrupt file.
 3. **Page scraping** — otherwise the HTML is parsed with Jsoup for `<video>`, `<source>`,
    `<audio>`, OpenGraph/Twitter tags, JSON-LD `contentUrl`, media anchors and URLs hidden in
-   inline scripts.
+   inline scripts. If the mobile-UA pass finds nothing the page is re-fetched with a desktop UA
+   (Instagram/Facebook only publish media tags to desktop agents).
 4. **Ranking** — candidates are scored by kind, resolution, size and origin; sprites, tracking
    pixels and ad hosts are dropped. The best candidate is preselected, the rest stay pickable.
+5. **Validation** — every candidate is probe-checked and anything answering `text/html`/JSON is
+   thrown away, so a page's *embed* URL (YouTube publishes `og:video:type=text/html`) never
+   becomes a "download". The downloaded bytes are sniffed as well (mp4/webm/gif/jpeg magic
+   numbers), so a web page can never reach a decoder — you get a sentence, not
+   `setDataSource failed: status = 0x80000000`.
 
 ### 2. Downloading (`data/download`)
 
@@ -143,7 +150,8 @@ Permissions are requested **in context** (when the feature is switched on), neve
 ## Tests
 
 `./gradlew :app:testDebugUnitTest` — URL normalisation, mime mapping, filename sanitising,
-formatting, HTML extraction, m3u8 parsing (incl. quoted-attribute commas), candidate ranking,
-resolver orchestration against MockWebServer, HTTP download (200/206/302/403/500, resume, custom
-headers), format catalogue, the GIF encoder, and the debug telemetry layer (JSON escaping, URL
-redaction, NDJSON batching against MockWebServer).
+formatting, HTML extraction (incl. `og:video:type=text/html` embed pages), m3u8 parsing
+(incl. quoted-attribute commas), candidate ranking, resolver orchestration against MockWebServer
+(HEAD rejection fallback, desktop-UA retry, HTML masquerading as media), HTTP download
+(200/206/302/403/500, resume, custom headers), byte sniffing, format catalogue, the GIF encoder,
+and the debug telemetry layer (JSON escaping, URL redaction, NDJSON batching).

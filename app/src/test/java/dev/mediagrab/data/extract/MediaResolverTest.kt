@@ -71,7 +71,16 @@ class MediaResolverTest {
               <img src="/thumb.jpg" width="800" height="450">
             </body></html>
         """.trimIndent()
-        respond(html, contentType = "text/html")
+
+        // The media URLs must answer as media: the resolver probes them and now discards
+        // anything that comes back as a web page.
+        route { request ->
+            when (request.path) {
+                "/media/720.mp4", "/media/360.mp4" -> responseFor(request, "", "video/mp4")
+                "/thumb.jpg" -> responseFor(request, "", "image/jpeg")
+                else -> responseFor(request, html, "text/html")
+            }
+        }
 
         val outcome = resolver().resolve(server.url("/watch").toString())
 
@@ -131,5 +140,120 @@ class MediaResolverTest {
 
         assertTrue(outcome is ResolveOutcome.Failed)
         assertTrue((outcome as ResolveOutcome.Failed).message.contains("gone"))
+    }
+
+    // --- regressions from real-device logs (YouTube embed, Facebook HEAD rejection) ---------
+
+    private fun route(handler: (RecordedRequest) -> MockResponse) {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = handler(request)
+        }
+    }
+
+    private fun responseFor(
+        request: RecordedRequest,
+        body: String,
+        contentType: String,
+        status: Int = 200,
+    ): MockResponse {
+        val isHead = request.method.equals("HEAD", ignoreCase = true)
+        return MockResponse()
+            .setResponseCode(status)
+            .setHeader("Content-Type", contentType)
+            .setHeader("Content-Length", body.toByteArray().size)
+            .apply { if (!isHead) setBody(body) }
+    }
+
+    @Test
+    fun `a candidate that answers with html is discarded`() = runBlocking {
+        val page = """
+            <html><head>
+              <meta property="og:video:type" content="video/mp4">
+              <meta property="og:video" content="/fake.mp4">
+            </head></html>
+        """.trimIndent()
+
+        route { request ->
+            when (request.path) {
+                "/fake.mp4" -> responseFor(request, "<html>not found</html>", "text/html")
+                else -> responseFor(request, page, "text/html")
+            }
+        }
+
+        val outcome = resolver().resolve(server.url("/watch").toString())
+
+        assertTrue("expected Failed but got $outcome", outcome is ResolveOutcome.Failed)
+    }
+
+    @Test
+    fun `an embed-only page reports the embed reason`() = runBlocking {
+        val page = """
+            <html><head>
+              <meta property="og:video:url" content="https://www.youtube.com/embed/FRBGNYhy3X8">
+              <meta property="og:video:type" content="text/html">
+              <meta name="twitter:player" content="https://www.youtube.com/embed/FRBGNYhy3X8">
+              <meta property="og:image" content="/thumb.jpg">
+            </head></html>
+        """.trimIndent()
+
+        route { request ->
+            // The poster image answers as an image, so it survives filtering: the rule under
+            // test is "embed player + only images left" -> refuse, don't offer the thumbnail.
+            when (request.path) {
+                "/thumb.jpg" -> responseFor(request, "", "image/jpeg")
+                else -> responseFor(request, page, "text/html")
+            }
+        }
+
+        val outcome = resolver().resolve(server.url("/watch").toString())
+
+        assertTrue(outcome is ResolveOutcome.Failed)
+        val message = (outcome as ResolveOutcome.Failed).message
+        assertTrue("unhelpful message: $message", message.contains("embeds a player") || message.contains("YouTube"))
+    }
+
+    @Test
+    fun `retries with a desktop user agent when the mobile page is empty`() = runBlocking {
+        val empty = "<html><body><p>Log in to continue</p></body></html>"
+        val rich = """
+            <html><head>
+              <meta property="og:video:type" content="video/mp4">
+              <meta property="og:video" content="/v/clip.mp4">
+            </head></html>
+        """.trimIndent()
+
+        route { request ->
+            val desktop = request.getHeader("User-Agent")?.contains("Windows NT") == true
+            when (request.path) {
+                "/v/clip.mp4" -> responseFor(request, "", "video/mp4")
+                else -> responseFor(request, if (desktop) rich else empty, "text/html")
+            }
+        }
+
+        val outcome = resolver().resolve(server.url("/p/abc").toString())
+
+        assertTrue("expected Found but got $outcome", outcome is ResolveOutcome.Found)
+        val resolution = (outcome as ResolveOutcome.Found).resolution
+        assertEquals(1, resolution.candidates.size)
+        assertTrue(resolution.candidates.first().url.endsWith("/v/clip.mp4"))
+    }
+
+    @Test
+    fun `falls back to a range GET when the site rejects HEAD`() = runBlocking {
+        val page = """<html><head><meta property="og:video" content="/v/ok.mp4"></head></html>"""
+
+        route { request ->
+            val isHead = request.method.equals("HEAD", ignoreCase = true)
+            when {
+                request.path == "/blocked" && isHead -> MockResponse().setResponseCode(400)
+                request.path == "/blocked" -> responseFor(request, page, "text/html")
+                request.path == "/v/ok.mp4" -> responseFor(request, "", "video/mp4")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val outcome = resolver().resolve(server.url("/blocked").toString())
+
+        assertTrue("expected Found but got $outcome", outcome is ResolveOutcome.Found)
     }
 }

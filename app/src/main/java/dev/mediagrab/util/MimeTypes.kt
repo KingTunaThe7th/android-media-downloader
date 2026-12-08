@@ -95,6 +95,25 @@ object MimeTypes {
     fun isVideo(mimeType: String?): Boolean = cleanOf(mimeType)?.startsWith("video/") == true
     fun isAudio(mimeType: String?): Boolean = cleanOf(mimeType)?.startsWith("audio/") == true
     fun isImage(mimeType: String?): Boolean = cleanOf(mimeType)?.startsWith("image/") == true
+
+    /**
+     * True for responses that are pages/API payloads rather than media. Sites love to answer a
+     * media-looking URL with an HTML error or a player shell; treating those as media is how you
+     * end up feeding HTML to a decoder.
+     */
+    fun isTextual(mimeType: String?): Boolean {
+        val clean = cleanOf(mimeType) ?: return false
+        return clean.startsWith("text/") ||
+            clean.contains("html") ||
+            clean.contains("json") ||
+            clean.contains("xml")
+    }
+
+    /** Anything that is definitely not a media payload. */
+    fun isNonMedia(mimeType: String?): Boolean {
+        val clean = cleanOf(mimeType) ?: return false
+        return isTextual(clean) || clean.contains("javascript") || clean.startsWith("font/")
+    }
     fun isStream(mimeType: String?): Boolean {
         val clean = cleanOf(mimeType) ?: return false
         return clean.contains("mpegurl") || clean.contains("dash+xml")

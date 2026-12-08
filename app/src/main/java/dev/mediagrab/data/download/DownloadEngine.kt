@@ -9,6 +9,7 @@ import dev.mediagrab.data.local.DownloadEntity
 import dev.mediagrab.debug.Redactor
 import dev.mediagrab.debug.Telemetry
 import dev.mediagrab.util.FileNameSanitizer
+import dev.mediagrab.util.MediaSniffer
 import dev.mediagrab.util.MimeTypes
 import dev.mediagrab.util.UrlUtils
 import kotlinx.coroutines.CancellationException
@@ -119,6 +120,31 @@ class DownloadEngine(
                 val message = "The server sent an empty file."
                 dao.updateStatus(id, DownloadStatus.FAILED.name, message, System.currentTimeMillis())
                 return DownloadResult.Failure(message, retryable = true)
+            }
+
+            // Belt and braces: never hand a web page to a decoder. This turns the cryptic
+            // "setDataSource failed: status = 0x80000000" into an actionable message.
+            val sniffed = MediaSniffer.sniff(tempFile)
+            if (sniffed == MediaSniffer.Sniff.WEB_PAGE || sniffed == MediaSniffer.Sniff.JSON) {
+                progressChannel.close()
+                progressJob.join()
+                runCatching { tempFile.delete() }
+                val message = if (sniffed == MediaSniffer.Sniff.JSON) {
+                    "That link returned an API response instead of a media file."
+                } else {
+                    "That link returned a web page instead of a media file. The site probably " +
+                        "needs JavaScript or a login — try a direct link, or use Record."
+                }
+                dao.updateStatus(id, DownloadStatus.FAILED.name, message, System.currentTimeMillis())
+                telemetry.log(
+                    "download_failed",
+                    "id" to id,
+                    "message" to Redactor.message(message),
+                    "retryable" to false,
+                    "sniffed" to sniffed.name.lowercase(),
+                    "durationMs" to (System.currentTimeMillis() - startedAt),
+                )
+                return DownloadResult.Failure(message, retryable = false)
             }
 
             // Conversion progress (CONVERTING phase) also travels through the channel, so it

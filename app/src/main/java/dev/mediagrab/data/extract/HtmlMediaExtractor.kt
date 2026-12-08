@@ -13,6 +13,12 @@ data class PageExtraction(
     val title: String?,
     val thumbnailUrl: String?,
     val candidates: List<MediaCandidate>,
+    /**
+     * True when the page declares an embedded *player* (og:video:type=text/html, twitter:player)
+     * instead of a media file. Sites like YouTube publish their iframe URL in og:video, so the
+     * URL is a web page and must never be offered as a download.
+     */
+    val embedPlayerDetected: Boolean = false,
 )
 
 /**
@@ -74,11 +80,21 @@ class HtmlMediaExtractor {
         val ogHeight = content("meta[property=og:video:height]")?.toIntOrNull()
 
         // --- OpenGraph / Twitter cards ------------------------------------------------
-        add(content("meta[property=og:video:secure_url]"), CandidateOrigin.OG_VIDEO, MediaKind.VIDEO, null, null, ogWidth, ogHeight)
-        add(content("meta[property=og:video:url]"), CandidateOrigin.OG_VIDEO, MediaKind.VIDEO, null, null, ogWidth, ogHeight)
-        add(content("meta[property=og:video]"), CandidateOrigin.OG_VIDEO, MediaKind.VIDEO, null, null, ogWidth, ogHeight)
-        add(content("meta[property=og:audio:secure_url]"), CandidateOrigin.OG_VIDEO, MediaKind.AUDIO)
-        add(content("meta[property=og:audio]"), CandidateOrigin.OG_VIDEO, MediaKind.AUDIO)
+        // og:video:type tells us whether og:video points at a file or at an embed page
+        // (YouTube/Instagram publish their iframe URL there with type=text/html).
+        val ogVideoType = MimeTypes.cleanOf(content("meta[property=og:video:type]"))
+        val ogAudioType = MimeTypes.cleanOf(content("meta[property=og:audio:type]"))
+        val declaresPlayer = ogVideoType?.contains("html") == true ||
+            content("meta[name=twitter:player]") != null
+        val ogVideoIsFile = ogVideoType == null || !ogVideoType.contains("html")
+
+        if (ogVideoIsFile) {
+            add(content("meta[property=og:video:secure_url]"), CandidateOrigin.OG_VIDEO, MediaKind.VIDEO, ogVideoType, null, ogWidth, ogHeight)
+            add(content("meta[property=og:video:url]"), CandidateOrigin.OG_VIDEO, MediaKind.VIDEO, ogVideoType, null, ogWidth, ogHeight)
+            add(content("meta[property=og:video]"), CandidateOrigin.OG_VIDEO, MediaKind.VIDEO, ogVideoType, null, ogWidth, ogHeight)
+        }
+        add(content("meta[property=og:audio:secure_url]"), CandidateOrigin.OG_VIDEO, MediaKind.AUDIO, ogAudioType)
+        add(content("meta[property=og:audio]"), CandidateOrigin.OG_VIDEO, MediaKind.AUDIO, ogAudioType)
         add(content("meta[name=twitter:player:stream]"), CandidateOrigin.OG_VIDEO, MediaKind.VIDEO)
         add(content("meta[property=og:image:secure_url]"), CandidateOrigin.IMAGE_TAG, MediaKind.IMAGE)
         add(content("meta[property=og:image]"), CandidateOrigin.IMAGE_TAG, MediaKind.IMAGE)
@@ -155,6 +171,7 @@ class HtmlMediaExtractor {
             title = title?.trim()?.takeIf { it.isNotBlank() },
             thumbnailUrl = thumbnail,
             candidates = found.values.toList(),
+            embedPlayerDetected = declaresPlayer,
         )
     }
 }

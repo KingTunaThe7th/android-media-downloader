@@ -216,6 +216,7 @@ class HomeViewModel(
                 "format" to current.selectedFormat.id,
                 "kind" to candidate.kind.name.lowercase(),
                 "host" to Redactor.host(candidate.url),
+                "mime" to candidate.mimeType,
                 "sizeBytes" to candidate.sizeBytes,
                 "fps" to current.spec.fps,
                 "width" to current.spec.width,

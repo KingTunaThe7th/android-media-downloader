@@ -131,4 +131,58 @@ class HtmlMediaExtractorTest {
         assertEquals("Page title", page.title)
         assertFalse(page.candidates.isNotEmpty())
     }
+
+    @Test
+    fun `an embed player in og-video is not offered as media`() {
+        // Real tags from https://youtu.be/FRBGNYhy3X8 (mobile UA).
+        val html = """
+            <html><head>
+              <meta property="og:title" content="Some video - YouTube">
+              <meta property="og:video:url" content="https://www.youtube.com/embed/FRBGNYhy3X8">
+              <meta property="og:video:secure_url" content="https://www.youtube.com/embed/FRBGNYhy3X8">
+              <meta property="og:video:type" content="text/html">
+              <meta property="og:video:width" content="1280">
+              <meta property="og:video:height" content="720">
+              <meta name="twitter:player" content="https://www.youtube.com/embed/FRBGNYhy3X8">
+            </head><body></body></html>
+        """.trimIndent()
+
+        val page = extractor.extract(html, pageUrl)
+
+        assertEquals("Some video - YouTube", page.title)
+        assertTrue("the embed page must not become a candidate", page.candidates.isEmpty())
+        assertTrue(page.embedPlayerDetected)
+    }
+
+    @Test
+    fun `og-video pointing at a real file keeps its declared mime`() {
+        val html = """
+            <html><head>
+              <meta property="og:video:type" content="video/mp4">
+              <meta property="og:video:secure_url" content="https://cdn.test/real.mp4">
+            </head></html>
+        """.trimIndent()
+
+        val page = extractor.extract(html, pageUrl)
+
+        val candidate = page.candidates.single()
+        assertEquals("https://cdn.test/real.mp4", candidate.url)
+        assertEquals("video/mp4", candidate.mimeType)
+        assertFalse(page.embedPlayerDetected)
+    }
+
+    @Test
+    fun `twitter player without a stream marks the page as an embed`() {
+        val html = """
+            <html><head>
+              <meta name="twitter:player" content="https://player.test/embed/1">
+              <meta property="og:image" content="https://cdn.test/poster.jpg">
+            </head></html>
+        """.trimIndent()
+
+        val page = extractor.extract(html, pageUrl)
+
+        assertTrue(page.embedPlayerDetected)
+        assertTrue("only the poster may remain", page.candidates.none { it.kind == MediaKind.VIDEO })
+    }
 }

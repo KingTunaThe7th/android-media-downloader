@@ -91,6 +91,8 @@ object UsabilityFilter {
 
     fun isUsable(candidate: MediaCandidate): Boolean {
         if (!UrlUtils.isHttp(candidate.url)) return false
+        // A server-declared page/JSON payload is never a download, however it was discovered.
+        if (MimeTypes.isNonMedia(candidate.mimeType)) return false
         if (!MimeTypes.isMediaExtension(UrlUtils.pathExtension(candidate.url)) &&
             !MimeTypes.isMediaExtension(candidate.mimeType) &&
             candidate.kind == MediaKind.UNKNOWN
