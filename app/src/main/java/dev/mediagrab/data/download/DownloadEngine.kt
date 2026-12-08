@@ -122,29 +122,27 @@ class DownloadEngine(
                 return DownloadResult.Failure(message, retryable = true)
             }
 
-            // Belt and braces: never hand a web page to a decoder. This turns the cryptic
-            // "setDataSource failed: status = 0x80000000" into an actionable message.
+            // Belt and braces: never hand a web page (or a 37-byte hotlink placeholder) to a
+            // decoder. This turns cryptic failures into an actionable sentence.
             val sniffed = MediaSniffer.sniff(tempFile)
-            if (sniffed == MediaSniffer.Sniff.WEB_PAGE || sniffed == MediaSniffer.Sniff.JSON) {
+            val expectAudioVideo = entity.format.isVideoOutput || entity.format.isAudioOnly ||
+                (entity.format == TargetFormat.ORIGINAL && !MimeTypes.isImage(entity.mimeType))
+            val rejection = DownloadGuard.rejectionReason(tempFile.length(), sniffed, expectAudioVideo)
+            if (rejection != null) {
                 progressChannel.close()
                 progressJob.join()
                 runCatching { tempFile.delete() }
-                val message = if (sniffed == MediaSniffer.Sniff.JSON) {
-                    "That link returned an API response instead of a media file."
-                } else {
-                    "That link returned a web page instead of a media file. The site probably " +
-                        "needs JavaScript or a login — try a direct link, or use Record."
-                }
-                dao.updateStatus(id, DownloadStatus.FAILED.name, message, System.currentTimeMillis())
+                dao.updateStatus(id, DownloadStatus.FAILED.name, rejection, System.currentTimeMillis())
                 telemetry.log(
                     "download_failed",
                     "id" to id,
-                    "message" to Redactor.message(message),
+                    "message" to Redactor.message(rejection),
                     "retryable" to false,
                     "sniffed" to sniffed.name.lowercase(),
+                    "bytes" to tempFile.length(),
                     "durationMs" to (System.currentTimeMillis() - startedAt),
                 )
-                return DownloadResult.Failure(message, retryable = false)
+                return DownloadResult.Failure(rejection, retryable = false)
             }
 
             // Conversion progress (CONVERTING phase) also travels through the channel, so it

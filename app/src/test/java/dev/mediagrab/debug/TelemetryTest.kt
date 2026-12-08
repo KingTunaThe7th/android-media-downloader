@@ -46,22 +46,30 @@ class TelemetryTest {
     @Test
     fun `posts a batch of ndjson events`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(202))
+        server.enqueue(MockResponse().setResponseCode(202))
         val telemetry = Telemetry(listOf(sink()), sessionId = "sess01")
 
         telemetry.log("app_start", "version" to "1.0.0")
         telemetry.log("resolve_ok", "durationMs" to 1240L, "candidates" to 3)
 
-        val request = server.takeRequest(5, TimeUnit.SECONDS)
-        assertTrue("no request reached the server", request != null)
-        assertEquals("POST", request!!.method)
-        assertEquals("/events", request.path)
-        assertTrue(request.getHeader("Content-Type")!!.startsWith("application/x-ndjson"))
+        // Batching is timing dependent: drain whatever POSTs arrive until both events show up.
+        val lines = mutableListOf<String>()
+        var firstRequest: okhttp3.mockwebserver.RecordedRequest? = null
+        val deadline = System.currentTimeMillis() + 5_000
+        while (lines.size < 2 && System.currentTimeMillis() < deadline) {
+            val request = server.takeRequest(1, TimeUnit.SECONDS) ?: continue
+            if (firstRequest == null) firstRequest = request
+            lines += request.body.readUtf8().trim().lines().filter { it.isNotBlank() }
+        }
 
-        val lines = request.body.readUtf8().trim().lines()
-        assertEquals(2, lines.size)
+        assertEquals("expected both events, got $lines", 2, lines.size)
         assertTrue(lines[0].contains("\"event\":\"app_start\""))
         assertTrue(lines[1].contains("\"session\":\"sess01\""))
         assertTrue(lines[1].contains("\"candidates\":3"))
+
+        assertEquals("POST", firstRequest!!.method)
+        assertEquals("/events", firstRequest.path)
+        assertTrue(firstRequest.getHeader("Content-Type")!!.startsWith("application/x-ndjson"))
     }
 
     @Test

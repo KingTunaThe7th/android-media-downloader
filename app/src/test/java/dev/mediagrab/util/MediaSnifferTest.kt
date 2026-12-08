@@ -37,10 +37,11 @@ class MediaSnifferTest {
     }
 
     @Test
-    fun `recognises gif jpeg png and webm`() {
-        assertEquals(MediaSniffer.Sniff.MEDIA, sniff("GIF89a....."))
-        assertEquals(MediaSniffer.Sniff.MEDIA, sniff(0xFF, 0xD8, 0xFF, 0xE0, 0x00))
-        assertEquals(MediaSniffer.Sniff.MEDIA, sniff(0x89, 'P'.code, 'N'.code, 'G'.code, 0x0D))
+    fun `recognises images separately from audio and video`() {
+        assertEquals(MediaSniffer.Sniff.IMAGE, sniff("GIF89a....."))
+        assertEquals(MediaSniffer.Sniff.IMAGE, sniff(0xFF, 0xD8, 0xFF, 0xE0, 0x00))
+        assertEquals(MediaSniffer.Sniff.IMAGE, sniff(0x89, 'P'.code, 'N'.code, 'G'.code, 0x0D))
+        assertEquals(MediaSniffer.Sniff.IMAGE, sniff("RIFF\u0000\u0000\u0000\u0000WEBPVP8 "))
         assertEquals(MediaSniffer.Sniff.MEDIA, sniff(0x1A, 0x45, 0xDF, 0xA3, 0x01))
     }
 
@@ -70,7 +71,11 @@ class MediaSnifferTest {
     fun `reads a real file and handles empty files`() {
         val media = temporaryFolder.newFile("clip.gif")
         media.writeBytes("GIF89a".toByteArray())
-        assertEquals(MediaSniffer.Sniff.MEDIA, MediaSniffer.sniff(media))
+        assertEquals(MediaSniffer.Sniff.IMAGE, MediaSniffer.sniff(media))
+
+        val video = temporaryFolder.newFile("clip.mp4")
+        video.writeBytes(byteArrayOf(0, 0, 0, 0x18) + "ftypisom".toByteArray())
+        assertEquals(MediaSniffer.Sniff.MEDIA, MediaSniffer.sniff(video))
 
         val page = temporaryFolder.newFile("page.bin")
         page.writeText("<!doctype html><html></html>")

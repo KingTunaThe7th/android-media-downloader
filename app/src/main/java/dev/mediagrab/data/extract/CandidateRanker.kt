@@ -16,6 +16,8 @@ class CandidateRanker {
     private val junkTokens = listOf(
         "sprite", "/icon", "favicon", "logo", "avatar", "emoji", "pixel.gif", "spacer",
         "blank.gif", "1x1", "tracking", "badge", "button_",
+        // Preview/teaser clips are short watermarked excerpts, never the real download.
+        "preview", "/screenshots/", "screenshot", "/thumbs/", "trailer",
     )
 
     fun rank(candidates: List<MediaCandidate>): List<MediaCandidate> =

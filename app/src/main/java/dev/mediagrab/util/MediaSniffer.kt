@@ -9,7 +9,7 @@ import java.io.File
  */
 object MediaSniffer {
 
-    enum class Sniff { MEDIA, WEB_PAGE, JSON, UNKNOWN }
+    enum class Sniff { MEDIA, IMAGE, WEB_PAGE, JSON, UNKNOWN }
 
     private const val HEADER_BYTES = 512
 
@@ -29,23 +29,26 @@ object MediaSniffer {
         if (head.isEmpty()) return Sniff.UNKNOWN
 
         if (matchesAscii(head, 4, "ftyp")) return Sniff.MEDIA // mp4 / m4a / mov
-        if (matchesAscii(head, 0, "GIF87a") || matchesAscii(head, 0, "GIF89a")) return Sniff.MEDIA
+        if (matchesAscii(head, 0, "GIF87a") || matchesAscii(head, 0, "GIF89a")) return Sniff.IMAGE
         if (matchesAscii(head, 0, "OggS") || matchesAscii(head, 0, "fLaC") || matchesAscii(head, 0, "ID3")) {
             return Sniff.MEDIA
         }
-        if (matchesAscii(head, 0, "RIFF")) return Sniff.MEDIA // wav / avi / webp
+        if (matchesAscii(head, 0, "RIFF")) {
+            // webp is an image; wav/avi are media
+            return if (matchesAscii(head, 8, "WEBP")) Sniff.IMAGE else Sniff.MEDIA
+        }
         if (head.size >= 4 && head[0] == 0x1A.toByte() && head[1] == 0x45.toByte() &&
             head[2] == 0xDF.toByte() && head[3] == 0xA3.toByte()
         ) {
             return Sniff.MEDIA // matroska / webm
         }
         if (head.size >= 3 && head[0] == 0xFF.toByte() && head[1] == 0xD8.toByte() && head[2] == 0xFF.toByte()) {
-            return Sniff.MEDIA // jpeg
+            return Sniff.IMAGE // jpeg
         }
         if (head.size >= 4 && head[0] == 0x89.toByte() && head[1] == 0x50.toByte() &&
             head[2] == 0x4E.toByte() && head[3] == 0x47.toByte()
         ) {
-            return Sniff.MEDIA // png
+            return Sniff.IMAGE // png
         }
         if (head.size >= 2 && head[0] == 0xFF.toByte() && (head[1].toInt() and 0xE0) == 0xE0) {
             return Sniff.MEDIA // mpeg audio frame

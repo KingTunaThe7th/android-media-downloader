@@ -141,7 +141,8 @@ class HttpDownloader(private val client: OkHttpClient) {
         private const val BUFFER_SIZE = 64 * 1024
         private const val PROGRESS_INTERVAL_MS = 300L
 
-        fun buildClient(): OkHttpClient = OkHttpProbe.defaultClient().newBuilder()
+        fun buildClient(cookieJar: okhttp3.CookieJar? = null): OkHttpClient = OkHttpProbe.defaultClient(cookieJar)
+            .newBuilder()
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .callTimeout(0, TimeUnit.SECONDS)

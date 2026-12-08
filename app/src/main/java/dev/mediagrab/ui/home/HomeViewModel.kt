@@ -208,6 +208,12 @@ class HomeViewModel(
                 thumbnailUrl = resolution.thumbnailUrl,
                 format = current.selectedFormat,
                 spec = current.spec,
+                // Hotlink-protected hosts (/get_file/ style) require the page as Referer.
+                headers = if (resolution.direct) {
+                    emptyMap()
+                } else {
+                    mapOf("Referer" to resolution.finalUrl)
+                },
             )
             repository.enqueue(request)
             _state.update { it.copy(startingDownload = false) }

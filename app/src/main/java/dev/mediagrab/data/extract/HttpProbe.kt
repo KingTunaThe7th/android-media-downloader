@@ -72,13 +72,14 @@ class OkHttpProbe(private val client: OkHttpClient) : HttpProbe {
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) " +
                 "Chrome/122.0 Mobile Safari/537.36"
 
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+        fun defaultClient(cookieJar: okhttp3.CookieJar? = null): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .callTimeout(45, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
+            .apply { cookieJar?.let { cookieJar(it) } }
             .build()
     }
 }

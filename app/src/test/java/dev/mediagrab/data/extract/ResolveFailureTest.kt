@@ -59,4 +59,15 @@ class ResolveFailureTest {
         val message = ResolveFailure.message("https://example.com/x")
         assertTrue(message, message.contains("No downloadable media"))
     }
+
+    @Test
+    fun `wrapper sites are recognised by host`() {
+        assertTrue(ResolveFailure.isWrapperSite("www.youtube.com"))
+        assertTrue(ResolveFailure.isWrapperSite("youtu.be"))
+        assertTrue(ResolveFailure.isWrapperSite("www.instagram.com"))
+        assertTrue(ResolveFailure.isWrapperSite("www.reddit.com"))
+        assertTrue(ResolveFailure.isWrapperSite("www.facebook.com"))
+        assertFalse(ResolveFailure.isWrapperSite("rule34video.com"))
+        assertFalse(ResolveFailure.isWrapperSite("example.com"))
+    }
 }

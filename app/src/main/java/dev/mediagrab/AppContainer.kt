@@ -45,9 +45,12 @@ class AppContainer(context: Context) {
 
     val applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val workingClient by lazy { HttpDownloader.buildClient() }
+    /** One jar for both, so a page's session cookies are reused for the actual download. */
+    private val cookieJar = dev.mediagrab.data.net.MemoryCookieJar()
 
-    private val probeClient by lazy { OkHttpProbe.defaultClient() }
+    private val workingClient by lazy { HttpDownloader.buildClient(cookieJar) }
+
+    private val probeClient by lazy { OkHttpProbe.defaultClient(cookieJar) }
 
     val mediaResolver: MediaResolver by lazy { MediaResolver(probeClient) }
 

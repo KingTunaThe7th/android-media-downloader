@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.util.concurrent.TimeUnit
 
 /**
  * Turns a pasted link into a list of download candidates.
@@ -25,6 +26,11 @@ class MediaResolver(
     private val extractor: HtmlMediaExtractor = HtmlMediaExtractor(),
     private val ranker: CandidateRanker = CandidateRanker(),
 ) {
+
+    /** Short-timeout client for the speculative UA-ladder fetches (a dead site must not stall). */
+    private val fallbackClient: OkHttpClient by lazy {
+        client.newBuilder().callTimeout(FALLBACK_TIMEOUT_SECONDS, TimeUnit.SECONDS).build()
+    }
 
     suspend fun resolve(rawInput: String): ResolveOutcome = withContext(Dispatchers.IO) {
         val normalized = UrlUtils.normalize(rawInput)
@@ -80,14 +86,22 @@ class MediaResolver(
         }
 
         var page = extractor.extract(html, finalUrl)
-        var ranked = enrich(page.candidates, finalUrl)
+        val host = UrlUtils.hostOf(finalUrl).orEmpty()
+        val wrapperSite = ResolveFailure.isWrapperSite(host)
 
-        if (ranked.isEmpty()) {
-            // UA ladder: some sites only publish media tags to desktop clients, others only to
-            // link-unfurl crawlers (facebookexternalhit / Twitterbot), which is how previews work.
+        // On a site that wraps its player, "images only" means thumbnails: don't spend four
+        // HEAD probes on them before refusing.
+        val thumbnailsOnly = page.candidates.all { it.kind == MediaKind.IMAGE }
+        var ranked = if (wrapperSite && thumbnailsOnly) emptyList() else enrich(page.candidates, finalUrl)
+
+        if (ranked.isEmpty() && page.candidates.isEmpty()) {
+            // UA ladder: some sites only publish media tags to desktop clients, or to link-unfurl
+            // crawlers (facebookexternalhit / Twitterbot), which is how chat previews get built.
+            // Only worth it when the page showed us *nothing* — if it already gave thumbnails, a
+            // second user agent will not suddenly hand over the stream.
             var embedDetected = page.embedPlayerDetected
             for (userAgent in FALLBACK_AGENTS) {
-                val alternative = fetchText(finalUrl, userAgent) ?: continue
+                val alternative = fetchText(finalUrl, userAgent, fallbackClient) ?: continue
                 if (alternative == html) continue
                 val alternativePage = extractor.extract(alternative, finalUrl)
                 embedDetected = embedDetected || alternativePage.embedPlayerDetected
@@ -101,25 +115,16 @@ class MediaResolver(
             if (ranked.isEmpty()) page = page.copy(embedPlayerDetected = embedDetected)
         }
 
-        if (ranked.isEmpty()) {
+        // Never hand over a poster/thumbnail as "the media": either the page embeds a player, or
+        // it is a site known to wrap one (YouTube, Instagram, Reddit, …).
+        if (ranked.isEmpty() ||
+            (ranked.none { it.kind != MediaKind.IMAGE } && (page.embedPlayerDetected || wrapperSite))
+        ) {
             return@withContext ResolveOutcome.Failed(
                 failureMessage(
                     url = finalUrl,
-                    embedPlayer = page.embedPlayerDetected,
-                    blocked = false,
-                    statusCode = probed.statusCode,
-                ),
-            )
-        }
-
-        // A page that declares a player, where only images survived, means the real stream is
-        // unreachable: don't dress the poster up as "the media" (this is the YouTube shape).
-        if (page.embedPlayerDetected && ranked.none { it.kind != MediaKind.IMAGE }) {
-            return@withContext ResolveOutcome.Failed(
-                failureMessage(
-                    url = finalUrl,
-                    embedPlayer = true,
-                    blocked = false,
+                    embedPlayer = page.embedPlayerDetected || wrapperSite,
+                    blocked = ranked.isEmpty() && probed.statusCode >= 400,
                     statusCode = probed.statusCode,
                 ),
             )
@@ -239,6 +244,11 @@ class MediaResolver(
                     // The server answered with HTML/JSON: not a download, whatever the page said.
                     continue
                 }
+                if (mime != null && MimeTypes.isImage(mime) && candidate.kind != MediaKind.IMAGE) {
+                    // A "video" URL answering with an image is a hotlink placeholder
+                    // (premium-only originals on tube sites behave exactly like this).
+                    continue
+                }
                 if (probeResult.ok) {
                     enriched = enriched.copy(
                         sizeBytes = probeResult.contentLength ?: enriched.sizeBytes,
@@ -284,7 +294,11 @@ class MediaResolver(
         MimeTypes.isStream(contentType) || extension in MimeTypes.PLAYLIST_EXTENSIONS
 
     /** Reads at most [MAX_PAGE_BYTES] of the response body as UTF-8 text. */
-    private fun fetchText(url: String, userAgent: String = MOBILE_UA): String? {
+    private fun fetchText(
+        url: String,
+        userAgent: String = MOBILE_UA,
+        httpClient: OkHttpClient = client,
+    ): String? {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", userAgent)
@@ -292,7 +306,7 @@ class MediaResolver(
             .header("Accept-Language", "en-US,en;q=0.9")
             .build()
         return try {
-            client.newCall(request).execute().use { response ->
+            httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return null
                 val body = response.body ?: return null
                 val source = body.source()
@@ -307,6 +321,7 @@ class MediaResolver(
 
     companion object {
         private const val MAX_PAGE_BYTES = 3L * 1024 * 1024
+        private const val FALLBACK_TIMEOUT_SECONDS = 8L
 
         private val MOBILE_UA = OkHttpProbe.USER_AGENT
 

@@ -277,4 +277,50 @@ class MediaResolverTest {
         val resolution = (outcome as ResolveOutcome.Found).resolution
         assertTrue(resolution.candidates.first().url.endsWith("/v/clip.mp4"))
     }
+
+    @Test
+    fun `an ordinary page offering only an image still resolves`() = runBlocking {
+        val page = """<html><head><meta property="og:image" content="/photo.jpg"></head></html>"""
+
+        route { request ->
+            when (request.path) {
+                "/photo.jpg" -> responseFor(request, "", "image/jpeg")
+                else -> responseFor(request, page, "text/html")
+            }
+        }
+
+        val outcome = resolver().resolve(server.url("/gallery/1").toString())
+
+        assertTrue("expected Found but got $outcome", outcome is ResolveOutcome.Found)
+        val resolution = (outcome as ResolveOutcome.Found).resolution
+        assertTrue(resolution.candidates.all { it.kind == MediaKind.IMAGE })
+    }
+
+    @Test
+    fun `a video url answering with an image is treated as a placeholder`() = runBlocking {
+        val page = """
+            <html><head>
+              <meta property="og:video:type" content="video/mp4">
+              <meta property="og:video" content="/premium.mp4">
+            </head><body>
+              <video src="/real.mp4"></video>
+            </body></html>
+        """.trimIndent()
+
+        route { request ->
+            when (request.path) {
+                // Premium-only originals answer with a hotlink gif.
+                "/premium.mp4" -> responseFor(request, "", "image/gif")
+                "/real.mp4" -> responseFor(request, "", "video/mp4")
+                else -> responseFor(request, page, "text/html")
+            }
+        }
+
+        val outcome = resolver().resolve(server.url("/watch").toString())
+
+        assertTrue("expected Found but got $outcome", outcome is ResolveOutcome.Found)
+        val candidates = (outcome as ResolveOutcome.Found).resolution.candidates
+        assertTrue("placeholder should be dropped: $candidates", candidates.none { it.url.endsWith("/premium.mp4") })
+        assertTrue("real file should survive: $candidates", candidates.any { it.url.endsWith("/real.mp4") })
+    }
 }

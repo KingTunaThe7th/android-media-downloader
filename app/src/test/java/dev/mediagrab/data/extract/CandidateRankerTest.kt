@@ -94,4 +94,20 @@ class CandidateRankerTest {
         val small = ranker.score(candidate("https://cdn.test/b.mp4", MediaKind.VIDEO, 1280, 720, 5L * 1024))
         assertTrue(big > small)
     }
+
+    @Test
+    fun `preview clips rank below the real file`() {
+        // Shape observed on tube sites: a 4-second teaser next to the actual /get_file/ video.
+        val ranked = ranker.rank(
+            listOf(
+                candidate(
+                    "https://cdn.test/contents/videos_screenshots/3129000/3129879/preview_preview.mp4",
+                    MediaKind.VIDEO,
+                ),
+                candidate("https://cdn.test/get_file/58/25fc4dc2/3129000/3129879/3129879.mp4", MediaKind.VIDEO),
+            ),
+        ).filter { ranker.isPresentable(it) }
+
+        assertEquals("https://cdn.test/get_file/58/25fc4dc2/3129000/3129879/3129879.mp4", ranked.first().url)
+    }
 }

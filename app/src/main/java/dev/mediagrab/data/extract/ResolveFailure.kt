@@ -44,4 +44,13 @@ object ResolveFailure {
     fun isLoginWalled(host: String): Boolean =
         host.contains("instagram") || host.contains("facebook") || host.contains("tiktok") ||
             host.contains("twitter") || host == "x.com"
+
+    fun isReddit(host: String): Boolean = host.contains("reddit")
+
+    /**
+     * Sites that wrap their player instead of linking a file. If all we can find there is an
+     * image, it is a poster/thumbnail — offering it as "the video" is worse than saying no.
+     */
+    fun isWrapperSite(host: String): Boolean =
+        isYouTube(host) || isLoginWalled(host) || isReddit(host)
 }
