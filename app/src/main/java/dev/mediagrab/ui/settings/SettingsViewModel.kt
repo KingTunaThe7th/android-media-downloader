@@ -34,4 +34,8 @@ class SettingsViewModel(
     fun setShowPreviewPlayer(value: Boolean) = viewModelScope.launch {
         repository.setShowPreviewPlayer(value)
     }
+
+    fun setDebugLogUrl(value: String) = viewModelScope.launch { repository.setDebugLogUrl(value) }
+
+    fun setDebugLogging(value: Boolean) = viewModelScope.launch { repository.setDebugLogging(value) }
 }

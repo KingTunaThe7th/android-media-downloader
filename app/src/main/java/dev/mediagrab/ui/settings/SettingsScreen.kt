@@ -2,13 +2,16 @@ package dev.mediagrab.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +31,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     overlayController: OverlayController,
     modifier: Modifier = Modifier,
+    onSendTestEvent: () -> Unit = {},
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -137,6 +141,44 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+
+        if (BuildConfig.DEBUG) {
+            SettingsSection("Developer · event log") {
+                val effectiveUrl = settings.debugLogUrl.ifBlank { BuildConfig.DEBUG_LOG_URL }
+                Text(
+                    text = if (settings.debugLogging) {
+                        "Posting to $effectiveUrl"
+                    } else {
+                        "Event posting disabled (logcat only)"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                var urlText by remember(settings.debugLogUrl) {
+                    mutableStateOf(settings.debugLogUrl.ifBlank { BuildConfig.DEBUG_LOG_URL })
+                }
+                OutlinedTextField(
+                    value = urlText,
+                    onValueChange = { urlText = it },
+                    label = { Text("Server URL") },
+                    placeholder = { Text("http://192.168.18.81:8787") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { viewModel.setDebugLogUrl(urlText.trim()) }) { Text("Save") }
+                    OutlinedButton(onClick = onSendTestEvent) { Text("Send test event") }
+                }
+
+                SwitchRow(
+                    title = "Send events",
+                    subtitle = "Every event is also mirrored to logcat: adb logcat -s MediaGrab",
+                    checked = settings.debugLogging,
+                    onCheckedChange = viewModel::setDebugLogging,
+                )
+            }
         }
 
         SettingsSection("About") {

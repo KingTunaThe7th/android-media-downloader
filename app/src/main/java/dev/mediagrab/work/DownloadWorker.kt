@@ -60,6 +60,12 @@ class DownloadWorker(
 
         return when (val result = engine.execute(downloadId)) {
             is DownloadResult.Success -> {
+                container.telemetry.log(
+                    "worker_result",
+                    "id" to downloadId,
+                    "attempt" to runAttemptCount,
+                    "result" to "success",
+                )
                 container.notifications.notify(
                     notificationId,
                     container.notifications.completionNotification(
@@ -71,10 +77,21 @@ class DownloadWorker(
                 Result.success(workDataOf(KEY_RESULT_URI to result.uri))
             }
 
-            is DownloadResult.Cancelled -> Result.failure(workDataOf(KEY_ERROR to "Cancelled"))
+            is DownloadResult.Cancelled -> {
+                container.telemetry.log("worker_result", "id" to downloadId, "result" to "cancelled")
+                Result.failure(workDataOf(KEY_ERROR to "Cancelled"))
+            }
 
             is DownloadResult.Failure -> {
                 val willRetry = result.retryable && runAttemptCount < MAX_ATTEMPTS
+                container.telemetry.log(
+                    "worker_result",
+                    "id" to downloadId,
+                    "attempt" to runAttemptCount,
+                    "result" to if (willRetry) "retry" else "failure",
+                    "willRetry" to willRetry,
+                    "message" to dev.mediagrab.debug.Redactor.message(result.message),
+                )
                 if (willRetry) {
                     Result.retry()
                 } else {

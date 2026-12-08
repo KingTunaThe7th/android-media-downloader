@@ -19,7 +19,7 @@ Settings ─────────► network, GIF defaults, bubble, notificat
 ## Build
 
 ```bash
-./gradlew :app:testDebugUnitTest     # 82 JVM unit tests
+./gradlew :app:testDebugUnitTest     # 102 JVM unit tests
 ./gradlew :app:assembleDebug         # -> app/build/outputs/apk/debug/app-debug.apk
 ```
 
@@ -78,6 +78,27 @@ by a spec-following decoder written in the test, and by the **JDK's own `ImageIO
 * **Screen recording** (last resort): `MediaProjection` + `MediaRecorder` saves an MP4. DRM
   surfaces record as a black rectangle — that is the DRM, not a bug.
 
+## Debug event log (debug builds only)
+
+Every interesting step is emitted as a structured event: mirrored to logcat always, and POSTed as
+NDJSON to a tiny local server when an endpoint is configured.
+
+```bash
+python3 tools/event-server.py --host 0.0.0.0 --port 8787   # prints http://<lan-ip>:8787/
+adb logcat -s MediaGrab                                     # works with no server at all
+```
+
+* The endpoint is editable at runtime in **Settings → Developer · event log**, so a DHCP lease
+  change costs one text field, not a rebuild. Default comes from
+  `-PdebugLogUrl=…` (falling back to `http://192.168.18.81:8787`).
+* A slow or dead server degrades to logcat: events are batched (≤25 per POST, 512 queued,
+  oldest dropped) on a background scope, and posting failures are swallowed.
+* URLs are redacted in-process — scheme/host/path only, query and fragment stripped — before
+  anything leaves the device. Release builds get `Telemetry.disabled()`, so no socket is opened.
+
+See [`tools/README.md`](tools/README.md) for endpoints, the event catalogue and LAN
+troubleshooting.
+
 ## Project layout
 
 ```
@@ -124,4 +145,5 @@ Permissions are requested **in context** (when the feature is switched on), neve
 `./gradlew :app:testDebugUnitTest` — URL normalisation, mime mapping, filename sanitising,
 formatting, HTML extraction, m3u8 parsing (incl. quoted-attribute commas), candidate ranking,
 resolver orchestration against MockWebServer, HTTP download (200/206/302/403/500, resume, custom
-headers), format catalogue, and the GIF encoder.
+headers), format catalogue, the GIF encoder, and the debug telemetry layer (JSON escaping, URL
+redaction, NDJSON batching against MockWebServer).

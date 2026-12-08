@@ -22,8 +22,10 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
         val data = result.data
-        if (result.resultCode == RESULT_OK && data != null) {
-            ScreenRecordService.start(this, result.resultCode, data)
+        val granted = result.resultCode == RESULT_OK && data != null
+        container().telemetry.log("projection_consent", "granted" to granted)
+        if (granted) {
+            ScreenRecordService.start(this, result.resultCode, data!!)
         }
     }
 
@@ -68,6 +70,12 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(EXTRA_START_CAPTURE, false)) {
             captureRequested = true
         }
+        container().telemetry.log(
+            "intent_received",
+            "action" to (intent.action ?: "explicit").substringAfterLast('.'),
+            "hasUrl" to (incomingUrl != null),
+            "capture" to captureRequested,
+        )
     }
 
     private fun requestScreenCapture() {

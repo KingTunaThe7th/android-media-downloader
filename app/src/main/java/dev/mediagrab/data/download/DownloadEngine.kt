@@ -6,6 +6,8 @@ import dev.mediagrab.data.convert.MediaConverter
 import dev.mediagrab.data.convert.TargetFormat
 import dev.mediagrab.data.local.DownloadDao
 import dev.mediagrab.data.local.DownloadEntity
+import dev.mediagrab.debug.Redactor
+import dev.mediagrab.debug.Telemetry
 import dev.mediagrab.util.FileNameSanitizer
 import dev.mediagrab.util.MimeTypes
 import dev.mediagrab.util.UrlUtils
@@ -25,9 +27,11 @@ class DownloadEngine(
     private val publisher: MediaStorePublisher,
     private val scope: CoroutineScope,
     private val onProgress: suspend (DownloadEntity, DownloadProgress) -> Unit = { _, _ -> },
+    private val telemetry: Telemetry = Telemetry.disabled(),
 ) {
 
     suspend fun execute(id: Long): DownloadResult {
+        val startedAt = System.currentTimeMillis()
         val entity = dao.findById(id)
             ?: return DownloadResult.Failure("That download no longer exists.", retryable = false)
         if (entity.downloadStatus == DownloadStatus.CANCELLED) return DownloadResult.Cancelled()
@@ -46,9 +50,19 @@ class DownloadEngine(
         val headers = entity.headerMap
 
         dao.updateStatus(id, DownloadStatus.DOWNLOADING.name, null, System.currentTimeMillis())
+        telemetry.log(
+            "download_started",
+            "id" to id,
+            "isHls" to isHlsStream,
+            "format" to entity.targetFormatId,
+            "mime" to entity.mimeType,
+            "sizeBytes" to entity.totalBytes.takeIf { it > 0L },
+        )
 
         val progressChannel = Channel<DownloadProgress>(Channel.CONFLATED)
         val progressJob = scope.launch {
+            var lastPercent = -10
+            var lastLoggedAt = 0L
             for (progress in progressChannel) {
                 // Conversion percent is not a byte count — keep the byte columns intact.
                 if (progress.phase != DownloadStatus.CONVERTING) {
@@ -58,6 +72,20 @@ class DownloadEngine(
                         downloadedBytes = progress.bytesDownloaded,
                         totalBytes = progress.totalBytes ?: entity.totalBytes,
                         now = System.currentTimeMillis(),
+                    )
+                }
+                // Throttle: roughly every 10% or every 2 seconds, whichever comes first.
+                val now = System.currentTimeMillis()
+                if (progress.percent >= lastPercent + 10 || now - lastLoggedAt >= 2_000L) {
+                    lastPercent = progress.percent
+                    lastLoggedAt = now
+                    telemetry.log(
+                        "download_progress",
+                        "id" to id,
+                        "phase" to progress.phase.name,
+                        "percent" to progress.percent,
+                        "bytes" to progress.bytesDownloaded,
+                        "bytesPerSecond" to progress.bytesPerSecond,
                     )
                 }
                 onProgress(entity, progress)
@@ -75,6 +103,13 @@ class DownloadEngine(
                 progressChannel.close()
                 progressJob.join()
                 dao.updateStatus(id, DownloadStatus.FAILED.name, outcome.message, System.currentTimeMillis())
+                telemetry.log(
+                    "download_failed",
+                    "id" to id,
+                    "message" to Redactor.message(outcome.message),
+                    "retryable" to outcome.retryable,
+                    "durationMs" to (System.currentTimeMillis() - startedAt),
+                )
                 return DownloadResult.Failure(outcome.message, outcome.retryable)
             }
 
@@ -100,11 +135,24 @@ class DownloadEngine(
                     ?: "application/octet-stream"
             } else {
                 dao.updateStatus(id, DownloadStatus.CONVERTING.name, null, System.currentTimeMillis())
+                telemetry.log(
+                    "conversion_started",
+                    "id" to id,
+                    "format" to entity.format.id,
+                    "sourceBytes" to tempFile.length(),
+                )
                 val converted = converter.convert(tempFile, convertedFile, entity.format, entity.spec) { percent ->
                     progressChannel.trySend(DownloadProgress.converting(percent))
                 }
                 if (converted is ConvertResult.Failure) {
                     dao.updateStatus(id, DownloadStatus.FAILED.name, converted.message, System.currentTimeMillis())
+                    telemetry.log(
+                        "conversion_failed",
+                        "id" to id,
+                        "format" to entity.format.id,
+                        "message" to Redactor.message(converted.message),
+                        "durationMs" to (System.currentTimeMillis() - startedAt),
+                    )
                     return DownloadResult.Failure(converted.message, retryable = false)
                 }
                 converted as ConvertResult.Success
@@ -135,6 +183,15 @@ class DownloadEngine(
                 }
             }
 
+            telemetry.log(
+                "download_completed",
+                "id" to id,
+                "format" to entity.format.id,
+                "mime" to outputMime,
+                "bytes" to outputFile.length(),
+                "durationMs" to (System.currentTimeMillis() - startedAt),
+            )
+
             return DownloadResult.Success(
                 uri = published.uri.toString(),
                 displayPath = published.relativePath,
@@ -143,11 +200,19 @@ class DownloadEngine(
         } catch (cancelled: CancellationException) {
             progressChannel.close()
             dao.updateStatus(id, DownloadStatus.PAUSED.name, null, System.currentTimeMillis())
+            telemetry.log("download_cancelled", "id" to id, "durationMs" to (System.currentTimeMillis() - startedAt))
             throw cancelled
         } catch (error: Exception) {
             progressChannel.close()
             val message = error.message ?: "Download failed."
             dao.updateStatus(id, DownloadStatus.FAILED.name, message, System.currentTimeMillis())
+            telemetry.log(
+                "download_failed",
+                "id" to id,
+                "message" to Redactor.message(message),
+                "retryable" to true,
+                "durationMs" to (System.currentTimeMillis() - startedAt),
+            )
             return DownloadResult.Failure(message, retryable = true)
         }
     }

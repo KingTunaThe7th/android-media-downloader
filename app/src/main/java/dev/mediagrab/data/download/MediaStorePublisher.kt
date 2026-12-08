@@ -6,6 +6,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import dev.mediagrab.debug.Redactor
+import dev.mediagrab.debug.Telemetry
 import dev.mediagrab.util.MimeTypes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,7 +23,10 @@ data class PublishResult(
  * Two-phase MediaStore commit: insert with IS_PENDING=1, stream the bytes in, then clear the
  * flag. Devices without scoped storage (API 26-28) fall back to the public directory.
  */
-class MediaStorePublisher(private val context: Context) {
+class MediaStorePublisher(
+    private val context: Context,
+    private val telemetry: Telemetry = Telemetry.disabled(),
+) {
 
     suspend fun publish(
         source: File,
@@ -29,10 +34,29 @@ class MediaStorePublisher(private val context: Context) {
         mimeType: String,
         albumFolder: String = FOLDER,
     ): PublishResult = withContext(Dispatchers.IO) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            publishScoped(source, displayName, mimeType, albumFolder)
-        } else {
-            publishLegacy(source, displayName, mimeType, albumFolder)
+        val startedAt = System.currentTimeMillis()
+        try {
+            val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                publishScoped(source, displayName, mimeType, albumFolder)
+            } else {
+                publishLegacy(source, displayName, mimeType, albumFolder)
+            }
+            telemetry.log(
+                "publish_ok",
+                "dir" to result.relativePath,
+                "mime" to mimeType,
+                "bytes" to source.length(),
+                "durationMs" to (System.currentTimeMillis() - startedAt),
+            )
+            result
+        } catch (error: Exception) {
+            telemetry.log(
+                "publish_failed",
+                "mime" to mimeType,
+                "message" to Redactor.message(error.message),
+                "durationMs" to (System.currentTimeMillis() - startedAt),
+            )
+            throw error
         }
     }
 

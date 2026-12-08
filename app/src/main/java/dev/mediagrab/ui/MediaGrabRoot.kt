@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,6 +47,7 @@ import dev.mediagrab.ui.home.HomeScreen
 import dev.mediagrab.ui.home.HomeViewModel
 import dev.mediagrab.ui.settings.SettingsScreen
 import dev.mediagrab.ui.settings.SettingsViewModel
+import kotlinx.coroutines.launch
 
 private enum class Tab(val label: String) { HOME("Home"), DOWNLOADS("Downloads"), SETTINGS("Settings") }
 
@@ -60,11 +62,17 @@ fun MediaGrabRoot(
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val uiScope = rememberCoroutineScope()
     val context = LocalContext.current
 
     val homeViewModel: HomeViewModel = viewModel(
         factory = simpleViewModelFactory {
-            HomeViewModel(container.mediaResolver, container.downloadRepository, container.settingsRepository)
+            HomeViewModel(
+                resolver = container.mediaResolver,
+                repository = container.downloadRepository,
+                settingsRepository = container.settingsRepository,
+                telemetry = container.telemetry,
+            )
         },
     )
     val downloadsViewModel: DownloadsViewModel = viewModel(
@@ -76,10 +84,14 @@ fun MediaGrabRoot(
 
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { }
+    ) { granted ->
+        container.telemetry.log("permission_result", "permission" to "post_notifications", "granted" to granted)
+    }
     val legacyStoragePermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { }
+    ) { granted ->
+        container.telemetry.log("permission_result", "permission" to "write_external_storage", "granted" to granted)
+    }
 
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
@@ -151,6 +163,14 @@ fun MediaGrabRoot(
                 Tab.SETTINGS -> SettingsScreen(
                     viewModel = settingsViewModel,
                     overlayController = container.overlayController,
+                    onSendTestEvent = {
+                        container.telemetry.log("test_event", "source" to "settings")
+                        uiScope.launch {
+                            snackbarHostState.showSnackbar(
+                                "Test event queued — check the server console or logcat",
+                            )
+                        }
+                    },
                 )
             }
         }

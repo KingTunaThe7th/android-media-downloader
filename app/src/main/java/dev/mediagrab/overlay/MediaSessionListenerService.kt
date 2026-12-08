@@ -6,6 +6,9 @@ import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.service.notification.NotificationListenerService
+import dev.mediagrab.MediaGrabApp
+import dev.mediagrab.debug.Redactor
+import dev.mediagrab.debug.Telemetry
 
 /**
  * Opt-in (Notification access) reader that surfaces whatever other apps are playing, so the
@@ -18,6 +21,10 @@ class MediaSessionListenerService : NotificationListenerService() {
 
     private var controller: MediaController? = null
     private var sessionManager: MediaSessionManager? = null
+    private var lastTitle: String? = null
+
+    private val telemetry: Telemetry
+        get() = (application as? MediaGrabApp)?.container?.telemetry ?: Telemetry.disabled()
 
     private val callback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) = publish()
@@ -34,13 +41,16 @@ class MediaSessionListenerService : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         sessionManager = getSystemService(MediaSessionManager::class.java)
+        telemetry.log("session_listener_connected")
         attachToActiveSession()
     }
 
     override fun onListenerDisconnected() {
         controller?.unregisterCallback(callback)
         controller = null
+        lastTitle = null
         NowPlayingHolder.clear()
+        telemetry.log("session_listener_disconnected")
         super.onListenerDisconnected()
     }
 
@@ -77,6 +87,16 @@ class MediaSessionListenerService : NotificationListenerService() {
             val info = packageManager.getApplicationInfo(active.packageName, 0)
             packageManager.getApplicationLabel(info).toString()
         }.getOrDefault(active.packageName)
+
+        if (title != lastTitle) {
+            lastTitle = title
+            telemetry.log(
+                "now_playing",
+                "app" to active.packageName,
+                "title" to Redactor.message(title),
+                "playing" to playing,
+            )
+        }
 
         NowPlayingHolder.set(
             NowPlayingMedia(

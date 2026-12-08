@@ -22,6 +22,9 @@ data class AppSettings(
     val overlayEnabled: Boolean = false,
     val overlayCrossApp: Boolean = false,
     val showPreviewPlayer: Boolean = true,
+    /** Empty means "use BuildConfig.DEBUG_LOG_URL". Editable in Settings → Developer. */
+    val debugLogUrl: String = "",
+    val debugLogging: Boolean = true,
 ) {
     fun specFor(fps: Int = gifFps, width: Int = gifWidth): ConvertSpec =
         ConvertSpec(fps = fps, width = width, dither = gifDither)
@@ -54,6 +57,10 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
 
     suspend fun setShowPreviewPlayer(show: Boolean) = edit { it.copy(showPreviewPlayer = show) }
 
+    suspend fun setDebugLogUrl(url: String) = edit { it.copy(debugLogUrl = url.trim()) }
+
+    suspend fun setDebugLogging(enabled: Boolean) = edit { it.copy(debugLogging = enabled) }
+
     private suspend fun edit(transform: (AppSettings) -> AppSettings) {
         dataStore.edit { preferences ->
             val updated = transform(preferences.toSettings())
@@ -66,6 +73,8 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             preferences[Keys.OVERLAY_ENABLED] = updated.overlayEnabled
             preferences[Keys.OVERLAY_CROSS_APP] = updated.overlayCrossApp
             preferences[Keys.SHOW_PREVIEW] = updated.showPreviewPlayer
+            preferences[Keys.DEBUG_LOG_URL] = updated.debugLogUrl
+            preferences[Keys.DEBUG_LOGGING] = updated.debugLogging
         }
     }
 
@@ -79,6 +88,8 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         overlayEnabled = this[Keys.OVERLAY_ENABLED] ?: false,
         overlayCrossApp = this[Keys.OVERLAY_CROSS_APP] ?: false,
         showPreviewPlayer = this[Keys.SHOW_PREVIEW] ?: true,
+        debugLogUrl = this[Keys.DEBUG_LOG_URL] ?: "",
+        debugLogging = this[Keys.DEBUG_LOGGING] ?: true,
     )
 
     private object Keys {
@@ -91,5 +102,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val OVERLAY_ENABLED = booleanPreferencesKey("overlay_enabled")
         val OVERLAY_CROSS_APP = booleanPreferencesKey("overlay_cross_app")
         val SHOW_PREVIEW = booleanPreferencesKey("show_preview")
+        val DEBUG_LOG_URL = stringPreferencesKey("debug_log_url")
+        val DEBUG_LOGGING = booleanPreferencesKey("debug_logging")
     }
 }

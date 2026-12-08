@@ -18,6 +18,7 @@ import android.view.WindowManager
 import androidx.core.app.ServiceCompat
 import dev.mediagrab.MediaGrabApp
 import dev.mediagrab.data.download.MediaStorePublisher
+import dev.mediagrab.debug.Telemetry
 import dev.mediagrab.work.Notifications
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +38,9 @@ class ScreenRecordService : Service() {
     private var virtualDisplay: VirtualDisplay? = null
     private var recorder: MediaRecorder? = null
     private var outputFile: File? = null
+
+    private val telemetry: Telemetry
+        get() = (application as? MediaGrabApp)?.container?.telemetry ?: Telemetry.disabled()
 
     override fun onCreate() {
         super.onCreate()
@@ -136,6 +140,7 @@ class ScreenRecordService : Service() {
         )
 
         mediaRecorder.start()
+        telemetry.log("record_started", "width" to width, "height" to height)
     }
 
     private fun stopRecording() {
@@ -149,12 +154,13 @@ class ScreenRecordService : Service() {
 
         val file = outputFile
         outputFile = null
+        telemetry.log("record_stopped", "bytes" to (file?.length() ?: 0L))
         if (file != null && file.exists() && file.length() > 0L) {
             val app = applicationContext as? MediaGrabApp
             if (app != null) {
                 scope.launch {
                     runCatching {
-                        MediaStorePublisher(app).publish(
+                        MediaStorePublisher(app, telemetry = telemetry).publish(
                             source = file,
                             displayName = "MediaGrab screen ${System.currentTimeMillis()}.mp4",
                             mimeType = "video/mp4",

@@ -12,6 +12,8 @@ import dev.mediagrab.data.model.MediaCandidate
 import dev.mediagrab.data.model.MediaResolution
 import dev.mediagrab.data.model.ResolveOutcome
 import dev.mediagrab.data.prefs.SettingsRepository
+import dev.mediagrab.debug.Redactor
+import dev.mediagrab.debug.Telemetry
 import dev.mediagrab.overlay.NowPlayingHolder
 import dev.mediagrab.overlay.NowPlayingMedia
 import dev.mediagrab.util.UrlUtils
@@ -47,6 +49,7 @@ class HomeViewModel(
     private val resolver: MediaResolver,
     private val repository: DownloadRepository,
     private val settingsRepository: SettingsRepository,
+    private val telemetry: Telemetry = Telemetry.disabled(),
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(HomeUiState())
@@ -93,10 +96,21 @@ class HomeViewModel(
             it.copy(isResolving = true, error = null, resolution = null, startingDownload = false)
         }
 
+        val startedAt = System.currentTimeMillis()
+        telemetry.log("resolve_started", "host" to Redactor.host(raw))
+
         resolveJob = viewModelScope.launch {
             when (val outcome = resolver.resolve(raw)) {
-                is ResolveOutcome.Failed -> _state.update {
-                    it.copy(isResolving = false, error = outcome.message)
+                is ResolveOutcome.Failed -> {
+                    telemetry.log(
+                        "resolve_failed",
+                        "host" to Redactor.host(raw),
+                        "message" to Redactor.message(outcome.message),
+                        "durationMs" to (System.currentTimeMillis() - startedAt),
+                    )
+                    _state.update {
+                        it.copy(isResolving = false, error = outcome.message)
+                    }
                 }
 
                 is ResolveOutcome.Found -> {
@@ -107,6 +121,15 @@ class HomeViewModel(
                     val remembered = settings.defaultFormatId
                         ?.takeIf { settings.rememberFormatPerKind }
                         ?.let { id -> formats.firstOrNull { it.id == id } }
+                    telemetry.log(
+                        "resolve_ok",
+                        "host" to Redactor.host(resolution.finalUrl),
+                        "durationMs" to (System.currentTimeMillis() - startedAt),
+                        "candidates" to resolution.candidates.size,
+                        "kind" to kind.name.lowercase(),
+                        "direct" to resolution.direct,
+                        "url" to Redactor.url(resolution.candidates.firstOrNull()?.url),
+                    )
                     _state.update {
                         it.copy(
                             isResolving = false,
@@ -151,6 +174,7 @@ class HomeViewModel(
 
     fun selectFormat(format: TargetFormat) {
         _state.update { it.copy(selectedFormat = format) }
+        telemetry.log("format_selected", "format" to format.id)
         viewModelScope.launch {
             if (settingsRepository.settings.first().rememberFormatPerKind) {
                 settingsRepository.setDefaultFormat(format.id)
@@ -187,6 +211,17 @@ class HomeViewModel(
             )
             repository.enqueue(request)
             _state.update { it.copy(startingDownload = false) }
+            telemetry.log(
+                "download_enqueued",
+                "format" to current.selectedFormat.id,
+                "kind" to candidate.kind.name.lowercase(),
+                "host" to Redactor.host(candidate.url),
+                "sizeBytes" to candidate.sizeBytes,
+                "fps" to current.spec.fps,
+                "width" to current.spec.width,
+                "trimStartMs" to current.spec.trimStartMs,
+                "trimEndMs" to current.spec.trimEndMs,
+            )
             _messages.emit("Queued \"$title\" as ${current.selectedFormat.label}")
         }
     }

@@ -11,6 +11,11 @@ plugins {
 // Adds ~30MB of native code and unlocks mp3 / avi / exotic codec targets.
 val withFfmpeg: Boolean = (providers.gradleProperty("withFfmpeg").orNull ?: "false").toBoolean()
 
+// Where debug builds ship telemetry events (see tools/event-server.py).
+// Override per build: ./gradlew installDebug -PdebugLogUrl=http://192.168.1.50:8787
+// The value is also editable at runtime in Settings -> Developer.
+val debugLogUrl: String = providers.gradleProperty("debugLogUrl").orNull ?: "http://192.168.18.81:8787"
+
 android {
     namespace = "dev.mediagrab"
     compileSdk = 36
@@ -23,6 +28,7 @@ android {
         versionName = "1.0.0"
 
         buildConfigField("boolean", "FFMPEG_ENABLED", withFfmpeg.toString())
+        buildConfigField("String", "DEBUG_LOG_URL", "\"$debugLogUrl\"")
         vectorDrawables { useSupportLibrary = true }
     }
 

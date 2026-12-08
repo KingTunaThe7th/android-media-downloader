@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.ServiceCompat
 import dev.mediagrab.MainActivity
+import dev.mediagrab.MediaGrabApp
 import dev.mediagrab.work.Notifications
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,11 +38,15 @@ class OverlayService : Service() {
     private var params: WindowManager.LayoutParams? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    private val telemetry get() = (application as? MediaGrabApp)?.container?.telemetry
+        ?: dev.mediagrab.debug.Telemetry.disabled()
+
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(WindowManager::class.java)
         notifications = Notifications(this)
         notifications.ensureChannels()
+        telemetry.log("bubble_started", "drawOverlays" to android.provider.Settings.canDrawOverlays(this))
 
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
@@ -65,6 +70,7 @@ class OverlayService : Service() {
         scope.cancel()
         card?.let { view -> runCatching { windowManager.removeView(view) } }
         card = null
+        telemetry.log("bubble_stopped")
         super.onDestroy()
     }
 

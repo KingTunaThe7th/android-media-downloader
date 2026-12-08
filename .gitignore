@@ -12,3 +12,7 @@ captures/
 *.keystore
 !debug.keystore
 .kotlin/
+
+# debug event server output
+tools/events.jsonl
+__pycache__/

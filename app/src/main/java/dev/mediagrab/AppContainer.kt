@@ -14,11 +14,18 @@ import dev.mediagrab.data.extract.OkHttpProbe
 import dev.mediagrab.data.local.DownloadEntity
 import dev.mediagrab.data.local.MediaGrabDatabase
 import dev.mediagrab.data.prefs.SettingsRepository
+import dev.mediagrab.debug.HttpEventSink
+import dev.mediagrab.debug.LogcatSink
+import dev.mediagrab.debug.Telemetry
 import dev.mediagrab.overlay.OverlayController
 import dev.mediagrab.work.Notifications
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 /**
  * Hand-rolled dependency graph. One instance lives in [MediaGrabApp]; everything is lazy so
@@ -50,9 +57,48 @@ class AppContainer(context: Context) {
 
     val mediaConverter: MediaConverter by lazy { MediaConverter(appContext) }
 
-    private val mediaStorePublisher by lazy { MediaStorePublisher(appContext) }
+    private val mediaStorePublisher by lazy {
+        MediaStorePublisher(appContext, telemetry = telemetry)
+    }
 
     val overlayController: OverlayController by lazy { OverlayController(appContext) }
+
+    // --- debug telemetry -------------------------------------------------------------------
+
+    private val debugEndpoint = MutableStateFlow<String?>(null)
+    private val debugLoggingEnabled = MutableStateFlow(true)
+
+    /** Tiny client: a slow debug server must never hold up anything in the app. */
+    private val eventClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(2, TimeUnit.SECONDS)
+            .readTimeout(3, TimeUnit.SECONDS)
+            .writeTimeout(3, TimeUnit.SECONDS)
+            .callTimeout(4, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false)
+            .build()
+    }
+
+    /**
+     * Release builds get the no-op instance, so no code path can even open a socket.
+     * Debug builds log to logcat always, and to `tools/event-server.py` when an endpoint is set.
+     */
+    val telemetry: Telemetry by lazy {
+        if (!BuildConfig.DEBUG) {
+            Telemetry.disabled()
+        } else {
+            Telemetry(
+                sinks = listOf(
+                    LogcatSink(),
+                    HttpEventSink(
+                        client = eventClient,
+                        scope = applicationScope,
+                        endpoint = { if (debugLoggingEnabled.value) debugEndpoint.value else null },
+                    ),
+                ),
+            )
+        }
+    }
 
     /** Fresh engine per job so each worker can stream its own progress. */
     fun newDownloadEngine(
@@ -66,6 +112,7 @@ class AppContainer(context: Context) {
         publisher = mediaStorePublisher,
         scope = applicationScope,
         onProgress = onProgress,
+        telemetry = telemetry,
     )
 
     val downloadRepository: DownloadRepository by lazy {
@@ -78,4 +125,15 @@ class AppContainer(context: Context) {
     }
 
     val workManager: WorkManager get() = WorkManager.getInstance(appContext)
+
+    init {
+        // Keep the endpoint snapshot current so a Settings change takes effect immediately.
+        applicationScope.launch {
+            settingsRepository.settings.collect { settings ->
+                val configured = settings.debugLogUrl.ifBlank { BuildConfig.DEBUG_LOG_URL }
+                debugEndpoint.value = configured.ifBlank { null }
+                debugLoggingEnabled.value = settings.debugLogging
+            }
+        }
+    }
 }
